@@ -42,3 +42,13 @@ export function netDueForLines(
 export function requestableLines(lines: ScheduleLine[]): ScheduleLine[] {
   return lines.filter((l) => isApprovedForPayment(l) && (l.paymentAmount ?? 0) > 0 && !l.paymentRequestId);
 }
+
+/**
+ * A labor contract the crew has been paid in full: its revised price (contract
+ * plus change orders) is above zero and payments match it to the cent. Retainage
+ * not yet paid is still owed, so such a contract is not paid in full. An overpaid
+ * contract is not either — it stays in view, since it is usually a mistake.
+ */
+export function isPaidInFull(revised: number, paid: number): boolean {
+  return round2(revised) > 0 && Math.abs(round2(revised - paid)) < 0.01;
+}

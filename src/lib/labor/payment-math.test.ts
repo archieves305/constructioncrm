@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isApprovedForPayment, netDueForLines, requestableLines, type ScheduleLine } from "./payment-math";
+import { isApprovedForPayment, isPaidInFull, netDueForLines, requestableLines, type ScheduleLine } from "./payment-math";
 
 const line = (over: Partial<ScheduleLine> = {}): ScheduleLine => ({
   id: "l1", name: "Tile", status: "COMPLETE", inspectionRequired: true, inspectionStatus: "PASSED", paymentAmount: 1000, paymentRequestId: null, ...over,
@@ -44,5 +44,26 @@ describe("requestableLines", () => {
       line({ id: "free", paymentAmount: 0 }),
     ];
     expect(requestableLines(lines).map((l) => l.id)).toEqual(["ok"]);
+  });
+});
+
+describe("isPaidInFull", () => {
+  it("is paid in full when payments match the revised price", () => {
+    expect(isPaidInFull(10000, 10000)).toBe(true);
+    expect(isPaidInFull(0.1 + 0.2, 0.3)).toBe(true);
+  });
+
+  it("is not while anything is owed, retainage included", () => {
+    expect(isPaidInFull(10000, 9000)).toBe(false);
+    expect(isPaidInFull(10000, 9999.99)).toBe(false);
+  });
+
+  it("keeps an overpaid or a $0 contract in view", () => {
+    expect(isPaidInFull(10000, 10500)).toBe(false);
+    expect(isPaidInFull(0, 0)).toBe(false);
+  });
+
+  it("reopens when a change order raises the price", () => {
+    expect(isPaidInFull(10000 + 1500, 10000)).toBe(false);
   });
 });

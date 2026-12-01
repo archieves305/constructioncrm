@@ -615,6 +615,18 @@ The SSO cutover is **done and verified**; jgarcia's role is **decided**.
 
 ## 4. Session Log (latest — full history in [session-history.md](docs/project-memory/session-history.md))
 
+### 2026-12-01 — Labor contracts paid in full fold away (built + dev-QA'd on `labor-paid-archive`, not deployed)
+
+"When the outstanding balance reaches zero it should be archived". Job → Field → Labor: a
+contract whose payments equal its revised price (contract + change orders) to the cent moves
+under a collapsed "Paid in full (n) · $paid" row; derived on read (`isPaidInFull` in
+`lib/labor/payment-math.ts`), no migration. Retainage still owed, overpaid and $0 contracts
+stay in view; a change order or deleted payment brings one back; tiles count every contract;
+open/closed remembered per browser. Also fixed a time bomb: the sign-service test fixture's
+link expired 2026-12-01, failing 5 tests. Branched from `origin/main` (local `main` holds the
+undeployed inspector Phase 2). Gate: typecheck clean, lint clean on the touched files, 2348
+tests, build clean. Headless Chromium 16/16 at 1440 / 400 px; dev DB restored.
+
 ### 2026-11-25 — AI Field Inspector Phase 1b: report PDF + evaluation (built + dev-QA'd on `field-inspector-1b`, not deployed)
 
 Same day, after `INSPECTOR_ENABLED=1` went on prod (session, on Richard's word;

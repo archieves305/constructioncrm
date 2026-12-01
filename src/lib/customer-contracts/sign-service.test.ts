@@ -66,7 +66,7 @@ function contract(over: Record<string, unknown> = {}) {
     contractNumber: "JOB-1-C1",
     status: "SENT",
     token: "t".repeat(64),
-    tokenExpiresAt: new Date("2026-12-01"),
+    tokenExpiresAt: new Date("2099-12-01"),
     sentAt: new Date("2026-09-20"),
     sentToEmail: "jane@example.com",
     unsignedPdfSha256: "u".repeat(64),

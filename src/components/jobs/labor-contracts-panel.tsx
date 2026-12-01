@@ -38,6 +38,8 @@ import {
   Download,
   ClipboardList,
   Home,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import { TaskScheduleDialog } from "./task-schedule-dialog";
 import { LaborPaymentRequests, paymentRequestKeys, type PaymentRequestRow } from "./labor-payment-requests";
@@ -47,6 +49,7 @@ import { canManageJobMoney } from "@/lib/money/access";
 import { CrewPaymentTwinDialog, type PossibleDuplicate, type TwinCheck } from "./crew-payment-twin-dialog";
 import { CrewContact } from "./crew-contact";
 import { CrewLinks } from "./crew-links";
+import { isPaidInFull } from "@/lib/labor/payment-math";
 import { attachCompletionPhotos, CompletionPhotoPicker, CompletionPhotosButton, type CompletionPhoto } from "./completion-photos";
 import { fetchJson } from "@/lib/fetch-json";
 import { quickBooksState } from "@/lib/labor/allocator-link";
@@ -141,6 +144,8 @@ type LaborContract = {
   tasks: ContractTask[];
 };
 
+const SHOW_PAID_KEY = "labor-contracts:show-paid";
+
 const CONTRACT_DOC_TYPES = [
   "LABOR_CONTRACT",
   "INTERIOR_RENOVATION_LABOR_CONTRACT",
@@ -205,6 +210,22 @@ function vendorOf(c: LaborContract): { id: string; name: string } | null {
 export function LaborContractsPanel({ jobId, projectManagerId: jobPmId = null }: { jobId: string; projectManagerId?: string | null }) {
   const confirmAction = useConfirm();
   const qc = useQueryClient();
+  // "Paid in full" starts folded; the choice is remembered in this browser only.
+  const [showPaid, setShowPaid] = useState<boolean>(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(SHOW_PAID_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const togglePaid = (open: boolean) => {
+    setShowPaid(open);
+    try {
+      window.localStorage.setItem(SHOW_PAID_KEY, open ? "1" : "0");
+    } catch {
+      // storage blocked — the choice lasts for this visit
+    }
+  };
 
   const { data: contracts = [], isLoading } = useQuery<LaborContract[]>({
     queryKey: ["labor-contracts", jobId],
@@ -641,6 +662,451 @@ export function LaborContractsPanel({ jobId, projectManagerId: jobPmId = null }:
     };
   }, [contracts]);
 
+  // A contract paid to the cent moves to the folded "Paid in full" list (derived, nothing stored).
+  const paidContracts = contracts.filter((c) => isPaidInFull(revisedFor(c), paidFor(c)));
+  const openContracts = contracts.filter((c) => !isPaidInFull(revisedFor(c), paidFor(c)));
+  const paidTotal = paidContracts.reduce((s, c) => s + paidFor(c), 0);
+
+  // One contract card; the open list and the "Paid in full" list share it.
+  const renderContract = (c: LaborContract) => {
+    const paid = paidFor(c);
+    const settled = isPaidInFull(revisedFor(c), paidFor(c));
+    const coTotal = coTotalFor(c);
+    const revised = revisedFor(c);
+    const outstanding = revised - paid;
+    const retPct = Number(c.retainagePercent ?? 0);
+    const held = heldRetainageFor(c);
+    const netOwed = netOwedFor(c);
+    const name = c.crew?.name ?? c.label ?? "Labor";
+    return (
+      <Card key={c.id}>
+        <CardContent className="space-y-2 p-3">
+          {vendorOf(c) && <ComplianceCallout compliance={c.vendorCompliance} vendorName={vendorOf(c)!.name} />}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <HardHat className="h-4 w-4 text-muted-foreground" />
+              <span className="text-sm font-medium">{name}</span>
+              {!c.crew && (
+                <Badge variant="secondary" className="text-3xs">
+                  ad-hoc
+                </Badge>
+              )}
+              {settled && (
+                <Badge variant="secondary" className="text-3xs">
+                  Paid in full
+                </Badge>
+              )}
+              {vendorOf(c) ? (
+                <Link
+                  href={`/vendors/${vendorOf(c)!.id}`}
+                  className="text-xs text-muted-foreground hover:underline"
+                >
+                  Vendor: {vendorOf(c)!.name}
+                </Link>
+              ) : (
+                <span className="text-xs text-muted-foreground">No vendor record</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button
+                size="sm"
+                disabled={
+                  generateInteriorContract.isPending &&
+                  generateInteriorContract.variables === c.id
+                }
+                onClick={() => generateInteriorContract.mutate(c.id)}
+              >
+                <Home className="mr-1 h-4 w-4" />
+                {generateInteriorContract.isPending &&
+                generateInteriorContract.variables === c.id
+                  ? "Generating…"
+                  : "Interior reno contract"}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setTaskContract(c)}
+              >
+                <ClipboardList className="mr-1 h-4 w-4" />
+                Tasks
+                {c.tasks.length > 0 ? ` (${c.tasks.length})` : ""}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={
+                  generateContract.isPending &&
+                  generateContract.variables === c.id
+                }
+                onClick={() => generateContract.mutate(c.id)}
+              >
+                <FileText className="mr-1 h-4 w-4" />
+                {generateContract.isPending &&
+                generateContract.variables === c.id
+                  ? "Generating…"
+                  : "Basic contract"}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openChangeOrder(c)}
+              >
+                Change order
+              </Button>
+              {canRecord && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openPay(c)}
+                >
+                  Record payment
+                </Button>
+              )}
+              <button
+                type="button"
+                className="rounded p-2 text-muted-foreground hover:bg-surface-muted hover:text-foreground"
+                title="Edit contract"
+                onClick={() => openEdit(c)}
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                className="rounded p-2 text-muted-foreground hover:bg-tone-danger-soft hover:text-destructive"
+                title="Remove contract"
+                onClick={async () => {
+                  if (
+                    await confirmAction(
+                      "Remove this labor contract and its payments?",
+                    )
+                  )
+                    removeContract.mutate(c.id);
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <CrewContact
+            contractId={c.id}
+            label={c.label}
+            crew={c.crew}
+            canEdit={canRecord}
+            onChanged={() => {
+              qc.invalidateQueries({ queryKey: ["labor-contracts", jobId] });
+              qc.invalidateQueries({ queryKey: ["crews", "active"] });
+            }}
+          />
+          {c.crew ? <CrewLinks jobId={jobId} laborContractId={c.id} purposes={["CREW_PAYMENT", "CREW_PHOTOS"]} canSend={canRecord || canSendLinks} hasPhone={Boolean(c.crew.phone)} /> : null}
+
+          <div className="grid grid-cols-3 gap-2 text-sm">
+            <div>
+              <div className="text-3xs uppercase text-muted-foreground">
+                {coTotal !== 0 ? "Revised contract" : "Contract"}
+              </div>
+              <div className="font-semibold">
+                ${revised.toLocaleString()}
+              </div>
+              {coTotal !== 0 && (
+                <div className="text-3xs text-muted-foreground">
+                  orig ${Number(c.contractAmount).toLocaleString()}
+                  {" · "}
+                  {coTotal >= 0 ? "+" : "−"}$
+                  {Math.abs(coTotal).toLocaleString()} change orders
+                </div>
+              )}
+            </div>
+            <div>
+              <div className="text-3xs uppercase text-muted-foreground">
+                Paid
+              </div>
+              <div className="font-semibold text-tone-success-fg">
+                ${paid.toLocaleString()}
+              </div>
+            </div>
+            <div>
+              <div className="text-3xs uppercase text-muted-foreground">
+                Outstanding
+              </div>
+              <div
+                className={`font-semibold ${
+                  outstanding > 0 ? "text-tone-danger-fg" : "text-tone-success-fg"
+                }`}
+              >
+                ${outstanding.toLocaleString()}
+              </div>
+            </div>
+          </div>
+
+          {retPct > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-tone-warning-soft px-2 py-1.5 text-xs">
+              <div className="text-tone-warning-fg">
+                {c.retainageReleased ? (
+                  <>
+                    Retainage ({retPct}%) released
+                    {c.retainageReleasedDate
+                      ? ` ${format(new Date(c.retainageReleasedDate), "MMM d, yyyy")}`
+                      : ""}
+                  </>
+                ) : (
+                  <>
+                    Retainage held ({retPct}%):{" "}
+                    <span className="font-semibold">
+                      ${held.toLocaleString()}
+                    </span>{" "}
+                    · net owed now{" "}
+                    <span className="font-semibold">
+                      ${netOwed.toLocaleString()}
+                    </span>
+                  </>
+                )}
+              </div>
+              {!c.retainageReleased && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 text-2xs"
+                  disabled={releaseRetainage.isPending}
+                  onClick={async () => {
+                    if (
+                      await confirmAction(
+                        `Release $${held.toLocaleString()} retainage to ${name}? It becomes payable now.`,
+                      )
+                    )
+                      releaseRetainage.mutate(c.id);
+                  }}
+                >
+                  Release retainage
+                </Button>
+              )}
+            </div>
+          )}
+
+          {c.description && (
+            <div className="text-xs text-muted-foreground">
+              {c.description}
+            </div>
+          )}
+
+          {(() => {
+            const contractDocs = c.generatedDocuments.filter((d) =>
+              (CONTRACT_DOC_TYPES as readonly string[]).includes(
+                d.documentType,
+              ),
+            );
+            if (contractDocs.length === 0) return null;
+            return (
+              <div className="space-y-1 border-t pt-2">
+                <div className="text-3xs uppercase text-muted-foreground">
+                  Contract PDFs
+                </div>
+                {contractDocs
+                  .slice()
+                  .sort((a, b) => b.versionNumber - a.versionNumber)
+                  .map((d) => (
+                    <DocRow key={d.id} doc={d} showType />
+                  ))}
+              </div>
+            );
+          })()}
+
+          {c.changeOrders.length > 0 && (
+            <div className="space-y-1 border-t pt-2">
+              <div className="text-3xs uppercase text-muted-foreground">
+                Change orders
+              </div>
+              {c.changeOrders.map((co) => {
+                const n = Number(co.amount);
+                const addendumDocs = c.generatedDocuments.filter(
+                  (d) =>
+                    d.documentType === "CONTRACT_ADDENDUM" &&
+                    d.changeOrderId === co.id,
+                );
+                const genPending =
+                  generateAddendum.isPending &&
+                  generateAddendum.variables === co.id;
+                return (
+                  <div key={co.id} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {co.changeNumber != null && (
+                          <span className="font-medium text-muted-foreground">
+                            CO #{co.changeNumber}
+                          </span>
+                        )}
+                        <span
+                          className={`font-medium ${
+                            n >= 0 ? "text-foreground" : "text-tone-warning-fg"
+                          }`}
+                        >
+                          {n >= 0 ? "+" : "−"}$
+                          {Math.abs(n).toLocaleString()}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {format(
+                            new Date(co.changeDate),
+                            "MMM d, yyyy",
+                          )}
+                        </span>
+                        {co.reason && (
+                          <span className="text-muted-foreground">
+                            · {co.reason}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          className="flex items-center gap-1 rounded px-2 py-1 text-2xs text-muted-foreground hover:bg-surface-muted hover:text-foreground disabled:opacity-50"
+                          title="Generate addendum PDF"
+                          disabled={genPending}
+                          onClick={() =>
+                            generateAddendum.mutate(co.id)
+                          }
+                        >
+                          <FileSignature className="h-3.5 w-3.5" />
+                          {genPending ? "Generating…" : "Addendum"}
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded p-1 text-muted-foreground hover:text-destructive"
+                          title="Remove change order"
+                          onClick={async () => {
+                            if (await confirmAction({ title: "Remove this crew change order?", confirmLabel: "Remove", tone: "danger" }))
+                              removeChangeOrder.mutate(co.id);
+                          }}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                    {addendumDocs.length > 0 && (
+                      <div className="ml-2 space-y-1 border-l pl-2">
+                        {addendumDocs
+                          .slice()
+                          .sort(
+                            (a, b) =>
+                              b.versionNumber - a.versionNumber,
+                          )
+                          .map((d) => (
+                            <DocRow key={d.id} doc={d} />
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <LaborPaymentRequests
+            jobId={jobId}
+            contractId={c.id}
+            crewName={c.crew?.name ?? c.label ?? "Labor"}
+            outstanding={Math.max(0, revisedFor(c) - paidFor(c))}
+            vendorName={vendorOf(c)?.name}
+            vendorCompliance={c.vendorCompliance}
+            onRecord={(r) => openPay(c, r)}
+          />
+
+          {c.payments.length > 0 && (
+            <div className="space-y-1 border-t pt-2">
+              {c.payments.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">
+                      ${Number(p.amount).toLocaleString()}
+                    </span>
+                    {p.method && (
+                      <Badge variant="secondary" className="text-3xs">
+                        {p.method}
+                      </Badge>
+                    )}
+                    {p.reference && (
+                      <span className="text-muted-foreground">
+                        #{p.reference}
+                      </span>
+                    )}
+                    <span className="text-muted-foreground">
+                      {format(new Date(p.paidDate), "MMM d, yyyy")}
+                    </span>
+                    {p.notes && (
+                      <span className="text-muted-foreground">
+                        · {p.notes}
+                      </span>
+                    )}
+                    {p.paidFromLabel && (
+                      <span className="text-muted-foreground">from {p.paidFromLabel}</span>
+                    )}
+                    {(() => {
+                      const qb = quickBooksState({
+                        paidFromKey: p.paidFromKey ?? null,
+                        allocatorExternalId: p.allocatorExternalId ?? null,
+                        allocatorLineDate: p.allocatorLineDate ? new Date(p.allocatorLineDate) : null,
+                        allocatorLineAmount: p.allocatorLineAmount != null ? Number(p.allocatorLineAmount) : null,
+                        amount: Number(p.amount),
+                      });
+                      if (qb.kind === "none") return null;
+                      if (qb.kind === "waiting")
+                        return (
+                          <Badge variant="outline" className="text-3xs" title={qb.text}>
+                            Not in QuickBooks yet
+                          </Badge>
+                        );
+                      return (
+                        <span className="inline-flex items-center gap-1">
+                          <Badge variant="secondary" className="text-3xs" title="Posted once by CC Allocator from the bank or card line, and linked here">
+                            {qb.text}
+                          </Badge>
+                          {qb.differs && (
+                            <span className="text-tone-warning-fg">line ${Number(p.allocatorLineAmount).toLocaleString()}</span>
+                          )}
+                          {canRecord && (
+                            <button
+                              type="button"
+                              className="text-muted-foreground underline hover:text-foreground"
+                              disabled={unlinkLine.isPending}
+                              onClick={async () => {
+                                if (await confirmAction({ title: "Unlink the bank or card line?", description: "The line goes back to CC Allocator for review. QuickBooks keeps what CC Allocator posted.", confirmLabel: "Unlink" }))
+                                  unlinkLine.mutate(p.id);
+                              }}
+                            >
+                              Unlink
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })()}
+                    <CompletionPhotosButton
+                      photos={p.photos ?? []}
+                      target={{ laborPaymentId: p.id }}
+                      canAdd={canRecord}
+                      onChanged={refreshPhotos}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="rounded p-1 text-muted-foreground hover:text-destructive"
+                    title="Delete payment"
+                    onClick={async () => {
+                      if (await confirmAction({ title: "Delete this crew payment?", description: p.allocatorExternalId ? "What is still owed on the contract goes back up by this amount. Its bank or card line goes back to CC Allocator for review; QuickBooks keeps what CC Allocator posted." : "What is still owed on the contract goes back up by this amount.", confirmLabel: "Delete", tone: "danger" }))
+                        removePayment.mutate(p.id);
+                    }}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  };
+
   const canAdd =
     amount &&
     Number(amount) > 0 &&
@@ -773,7 +1239,7 @@ export function LaborContractsPanel({ jobId, projectManagerId: jobPmId = null }:
         </CardContent>
       </Card>
 
-      {/* List */}
+      {/* List — contracts paid in full fold away below */}
       {isLoading ? (
         <p className="py-4 text-sm text-muted-foreground">Loading…</p>
       ) : contracts.length === 0 ? (
@@ -782,438 +1248,29 @@ export function LaborContractsPanel({ jobId, projectManagerId: jobPmId = null }:
         </p>
       ) : (
         <div className="space-y-2">
-          {contracts.map((c) => {
-            const paid = paidFor(c);
-            const coTotal = coTotalFor(c);
-            const revised = revisedFor(c);
-            const outstanding = revised - paid;
-            const retPct = Number(c.retainagePercent ?? 0);
-            const held = heldRetainageFor(c);
-            const netOwed = netOwedFor(c);
-            const name = c.crew?.name ?? c.label ?? "Labor";
-            return (
-              <Card key={c.id}>
-                <CardContent className="space-y-2 p-3">
-                  {vendorOf(c) && <ComplianceCallout compliance={c.vendorCompliance} vendorName={vendorOf(c)!.name} />}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <HardHat className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm font-medium">{name}</span>
-                      {!c.crew && (
-                        <Badge variant="secondary" className="text-3xs">
-                          ad-hoc
-                        </Badge>
-                      )}
-                      {vendorOf(c) ? (
-                        <Link
-                          href={`/vendors/${vendorOf(c)!.id}`}
-                          className="text-xs text-muted-foreground hover:underline"
-                        >
-                          Vendor: {vendorOf(c)!.name}
-                        </Link>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">No vendor record</span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <Button
-                        size="sm"
-                        disabled={
-                          generateInteriorContract.isPending &&
-                          generateInteriorContract.variables === c.id
-                        }
-                        onClick={() => generateInteriorContract.mutate(c.id)}
-                      >
-                        <Home className="mr-1 h-4 w-4" />
-                        {generateInteriorContract.isPending &&
-                        generateInteriorContract.variables === c.id
-                          ? "Generating…"
-                          : "Interior reno contract"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setTaskContract(c)}
-                      >
-                        <ClipboardList className="mr-1 h-4 w-4" />
-                        Tasks
-                        {c.tasks.length > 0 ? ` (${c.tasks.length})` : ""}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={
-                          generateContract.isPending &&
-                          generateContract.variables === c.id
-                        }
-                        onClick={() => generateContract.mutate(c.id)}
-                      >
-                        <FileText className="mr-1 h-4 w-4" />
-                        {generateContract.isPending &&
-                        generateContract.variables === c.id
-                          ? "Generating…"
-                          : "Basic contract"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openChangeOrder(c)}
-                      >
-                        Change order
-                      </Button>
-                      {canRecord && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openPay(c)}
-                        >
-                          Record payment
-                        </Button>
-                      )}
-                      <button
-                        type="button"
-                        className="rounded p-2 text-muted-foreground hover:bg-surface-muted hover:text-foreground"
-                        title="Edit contract"
-                        onClick={() => openEdit(c)}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded p-2 text-muted-foreground hover:bg-tone-danger-soft hover:text-destructive"
-                        title="Remove contract"
-                        onClick={async () => {
-                          if (
-                            await confirmAction(
-                              "Remove this labor contract and its payments?",
-                            )
-                          )
-                            removeContract.mutate(c.id);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                  <CrewContact
-                    contractId={c.id}
-                    label={c.label}
-                    crew={c.crew}
-                    canEdit={canRecord}
-                    onChanged={() => {
-                      qc.invalidateQueries({ queryKey: ["labor-contracts", jobId] });
-                      qc.invalidateQueries({ queryKey: ["crews", "active"] });
-                    }}
-                  />
-                  {c.crew ? <CrewLinks jobId={jobId} laborContractId={c.id} purposes={["CREW_PAYMENT", "CREW_PHOTOS"]} canSend={canRecord || canSendLinks} hasPhone={Boolean(c.crew.phone)} /> : null}
-
-                  <div className="grid grid-cols-3 gap-2 text-sm">
-                    <div>
-                      <div className="text-3xs uppercase text-muted-foreground">
-                        {coTotal !== 0 ? "Revised contract" : "Contract"}
-                      </div>
-                      <div className="font-semibold">
-                        ${revised.toLocaleString()}
-                      </div>
-                      {coTotal !== 0 && (
-                        <div className="text-3xs text-muted-foreground">
-                          orig ${Number(c.contractAmount).toLocaleString()}
-                          {" · "}
-                          {coTotal >= 0 ? "+" : "−"}$
-                          {Math.abs(coTotal).toLocaleString()} change orders
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <div className="text-3xs uppercase text-muted-foreground">
-                        Paid
-                      </div>
-                      <div className="font-semibold text-tone-success-fg">
-                        ${paid.toLocaleString()}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-3xs uppercase text-muted-foreground">
-                        Outstanding
-                      </div>
-                      <div
-                        className={`font-semibold ${
-                          outstanding > 0 ? "text-tone-danger-fg" : "text-tone-success-fg"
-                        }`}
-                      >
-                        ${outstanding.toLocaleString()}
-                      </div>
-                    </div>
-                  </div>
-
-                  {retPct > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-tone-warning-soft px-2 py-1.5 text-xs">
-                      <div className="text-tone-warning-fg">
-                        {c.retainageReleased ? (
-                          <>
-                            Retainage ({retPct}%) released
-                            {c.retainageReleasedDate
-                              ? ` ${format(new Date(c.retainageReleasedDate), "MMM d, yyyy")}`
-                              : ""}
-                          </>
-                        ) : (
-                          <>
-                            Retainage held ({retPct}%):{" "}
-                            <span className="font-semibold">
-                              ${held.toLocaleString()}
-                            </span>{" "}
-                            · net owed now{" "}
-                            <span className="font-semibold">
-                              ${netOwed.toLocaleString()}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      {!c.retainageReleased && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 text-2xs"
-                          disabled={releaseRetainage.isPending}
-                          onClick={async () => {
-                            if (
-                              await confirmAction(
-                                `Release $${held.toLocaleString()} retainage to ${name}? It becomes payable now.`,
-                              )
-                            )
-                              releaseRetainage.mutate(c.id);
-                          }}
-                        >
-                          Release retainage
-                        </Button>
-                      )}
-                    </div>
-                  )}
-
-                  {c.description && (
-                    <div className="text-xs text-muted-foreground">
-                      {c.description}
-                    </div>
-                  )}
-
-                  {(() => {
-                    const contractDocs = c.generatedDocuments.filter((d) =>
-                      (CONTRACT_DOC_TYPES as readonly string[]).includes(
-                        d.documentType,
-                      ),
-                    );
-                    if (contractDocs.length === 0) return null;
-                    return (
-                      <div className="space-y-1 border-t pt-2">
-                        <div className="text-3xs uppercase text-muted-foreground">
-                          Contract PDFs
-                        </div>
-                        {contractDocs
-                          .slice()
-                          .sort((a, b) => b.versionNumber - a.versionNumber)
-                          .map((d) => (
-                            <DocRow key={d.id} doc={d} showType />
-                          ))}
-                      </div>
-                    );
-                  })()}
-
-                  {c.changeOrders.length > 0 && (
-                    <div className="space-y-1 border-t pt-2">
-                      <div className="text-3xs uppercase text-muted-foreground">
-                        Change orders
-                      </div>
-                      {c.changeOrders.map((co) => {
-                        const n = Number(co.amount);
-                        const addendumDocs = c.generatedDocuments.filter(
-                          (d) =>
-                            d.documentType === "CONTRACT_ADDENDUM" &&
-                            d.changeOrderId === co.id,
-                        );
-                        const genPending =
-                          generateAddendum.isPending &&
-                          generateAddendum.variables === co.id;
-                        return (
-                          <div key={co.id} className="space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <div className="flex flex-wrap items-center gap-2">
-                                {co.changeNumber != null && (
-                                  <span className="font-medium text-muted-foreground">
-                                    CO #{co.changeNumber}
-                                  </span>
-                                )}
-                                <span
-                                  className={`font-medium ${
-                                    n >= 0 ? "text-foreground" : "text-tone-warning-fg"
-                                  }`}
-                                >
-                                  {n >= 0 ? "+" : "−"}$
-                                  {Math.abs(n).toLocaleString()}
-                                </span>
-                                <span className="text-muted-foreground">
-                                  {format(
-                                    new Date(co.changeDate),
-                                    "MMM d, yyyy",
-                                  )}
-                                </span>
-                                {co.reason && (
-                                  <span className="text-muted-foreground">
-                                    · {co.reason}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1">
-                                <button
-                                  type="button"
-                                  className="flex items-center gap-1 rounded px-2 py-1 text-2xs text-muted-foreground hover:bg-surface-muted hover:text-foreground disabled:opacity-50"
-                                  title="Generate addendum PDF"
-                                  disabled={genPending}
-                                  onClick={() =>
-                                    generateAddendum.mutate(co.id)
-                                  }
-                                >
-                                  <FileSignature className="h-3.5 w-3.5" />
-                                  {genPending ? "Generating…" : "Addendum"}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="rounded p-1 text-muted-foreground hover:text-destructive"
-                                  title="Remove change order"
-                                  onClick={async () => {
-                                    if (await confirmAction({ title: "Remove this crew change order?", confirmLabel: "Remove", tone: "danger" }))
-                                      removeChangeOrder.mutate(co.id);
-                                  }}
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              </div>
-                            </div>
-                            {addendumDocs.length > 0 && (
-                              <div className="ml-2 space-y-1 border-l pl-2">
-                                {addendumDocs
-                                  .slice()
-                                  .sort(
-                                    (a, b) =>
-                                      b.versionNumber - a.versionNumber,
-                                  )
-                                  .map((d) => (
-                                    <DocRow key={d.id} doc={d} />
-                                  ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <LaborPaymentRequests
-                    jobId={jobId}
-                    contractId={c.id}
-                    crewName={c.crew?.name ?? c.label ?? "Labor"}
-                    outstanding={Math.max(0, revisedFor(c) - paidFor(c))}
-                    vendorName={vendorOf(c)?.name}
-                    vendorCompliance={c.vendorCompliance}
-                    onRecord={(r) => openPay(c, r)}
-                  />
-
-                  {c.payments.length > 0 && (
-                    <div className="space-y-1 border-t pt-2">
-                      {c.payments.map((p) => (
-                        <div
-                          key={p.id}
-                          className="flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium">
-                              ${Number(p.amount).toLocaleString()}
-                            </span>
-                            {p.method && (
-                              <Badge variant="secondary" className="text-3xs">
-                                {p.method}
-                              </Badge>
-                            )}
-                            {p.reference && (
-                              <span className="text-muted-foreground">
-                                #{p.reference}
-                              </span>
-                            )}
-                            <span className="text-muted-foreground">
-                              {format(new Date(p.paidDate), "MMM d, yyyy")}
-                            </span>
-                            {p.notes && (
-                              <span className="text-muted-foreground">
-                                · {p.notes}
-                              </span>
-                            )}
-                            {p.paidFromLabel && (
-                              <span className="text-muted-foreground">from {p.paidFromLabel}</span>
-                            )}
-                            {(() => {
-                              const qb = quickBooksState({
-                                paidFromKey: p.paidFromKey ?? null,
-                                allocatorExternalId: p.allocatorExternalId ?? null,
-                                allocatorLineDate: p.allocatorLineDate ? new Date(p.allocatorLineDate) : null,
-                                allocatorLineAmount: p.allocatorLineAmount != null ? Number(p.allocatorLineAmount) : null,
-                                amount: Number(p.amount),
-                              });
-                              if (qb.kind === "none") return null;
-                              if (qb.kind === "waiting")
-                                return (
-                                  <Badge variant="outline" className="text-3xs" title={qb.text}>
-                                    Not in QuickBooks yet
-                                  </Badge>
-                                );
-                              return (
-                                <span className="inline-flex items-center gap-1">
-                                  <Badge variant="secondary" className="text-3xs" title="Posted once by CC Allocator from the bank or card line, and linked here">
-                                    {qb.text}
-                                  </Badge>
-                                  {qb.differs && (
-                                    <span className="text-tone-warning-fg">line ${Number(p.allocatorLineAmount).toLocaleString()}</span>
-                                  )}
-                                  {canRecord && (
-                                    <button
-                                      type="button"
-                                      className="text-muted-foreground underline hover:text-foreground"
-                                      disabled={unlinkLine.isPending}
-                                      onClick={async () => {
-                                        if (await confirmAction({ title: "Unlink the bank or card line?", description: "The line goes back to CC Allocator for review. QuickBooks keeps what CC Allocator posted.", confirmLabel: "Unlink" }))
-                                          unlinkLine.mutate(p.id);
-                                      }}
-                                    >
-                                      Unlink
-                                    </button>
-                                  )}
-                                </span>
-                              );
-                            })()}
-                            <CompletionPhotosButton
-                              photos={p.photos ?? []}
-                              target={{ laborPaymentId: p.id }}
-                              canAdd={canRecord}
-                              onChanged={refreshPhotos}
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            className="rounded p-1 text-muted-foreground hover:text-destructive"
-                            title="Delete payment"
-                            onClick={async () => {
-                              if (await confirmAction({ title: "Delete this crew payment?", description: p.allocatorExternalId ? "What is still owed on the contract goes back up by this amount. Its bank or card line goes back to CC Allocator for review; QuickBooks keeps what CC Allocator posted." : "What is still owed on the contract goes back up by this amount.", confirmLabel: "Delete", tone: "danger" }))
-                                removePayment.mutate(p.id);
-                            }}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })}
+          {openContracts.length === 0 ? (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              All labor contracts are paid in full.
+            </p>
+          ) : (
+            openContracts.map(renderContract)
+          )}
+          {paidContracts.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-md border border-dashed px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted/50"
+                aria-expanded={showPaid}
+                onClick={() => togglePaid(!showPaid)}
+              >
+                {showPaid ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                <span className="font-medium text-foreground">Paid in full ({paidContracts.length})</span>
+                <span>· ${paidTotal.toLocaleString()}</span>
+                <span className="ml-auto text-xs">{showPaid ? "Hide" : "Show"}</span>
+              </button>
+              {showPaid && paidContracts.map(renderContract)}
+            </div>
+          )}
         </div>
       )}
 
