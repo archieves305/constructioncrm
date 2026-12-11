@@ -615,7 +615,7 @@ The SSO cutover is **done and verified**; jgarcia's role is **decided**.
 
 ## 4. Session Log (latest — full history in [session-history.md](docs/project-memory/session-history.md))
 
-### 2026-12-10 — Bid totals count every trade sent (built + QA'd on `bid-totals`, not deployed)
+### 2026-12-10 — Bid totals count every trade sent (deployed `4c1d730`)
 
 `latestAmount(submissions, scopes)` in `lib/partners/bid-state.ts` now adds the latest price of each trade (a revision
 replaces only its own trades; the rest of an older combined price counts at its quote, or not at all when no split is
@@ -624,6 +624,8 @@ known). Read by the bid lists, the bid tab, PlanHub pages, pipeline value, analy
 priced; both now use the total and `pricedScopes`. No migration. Gate: typecheck clean, lint 5/21, tests, build clean;
 checked end to end on a throw-away copy of the dev DB ($106,600 from BID-00006's shape). Existing drafts and tasks keep
 their old text: on prod the BID-00006 / BID-00009 drafts say $19,100 / $38,100 and must be corrected before sending.
+Deployed 2026-12-10 (411 s): BUILD_ID `HkkJuZbCY0BGFYvxCVbi6` → `q-DzEP1YMi4mO0DgV-24r`, no migration, smoke 307 ×2,
+journal clean, backup `postgres-2026-12-11-004826.dump`; prod now reads $106,600 / $110,600, open bid value $217,200.
 
 ### 2026-12-10 — PlanHub bids Phase 0: three faults (deployed `b53137d`)
 
