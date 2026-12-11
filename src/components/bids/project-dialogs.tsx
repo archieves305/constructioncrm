@@ -13,14 +13,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { fetchJson, retryServerErrors } from "@/lib/fetch-json";
 import { useBidOptions, useOrganizations, type OrgDetail } from "@/components/partners/use-partners";
-import { uploadToLead, useBidProjectAction, useInvalidateBidProjects, type Opportunity, type ProjectDetail, type ScopeStatus } from "./use-bid-projects";
+import { awardSource, quotedForAward } from "@/lib/bids/award-source";
+import { uploadToLead, useBidProjectAction, useInvalidateBidProjects, type Award, type Opportunity, type ProjectDetail, type ScopeStatus } from "./use-bid-projects";
 
 const NONE = "__none";
 
 /** datetime-local → ISO with the browser's offset; a bare date stays a day. */
 const instant = (v: string) => (!v ? null : /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : new Date(v).toISOString());
 
-function TradeChips({ trades, value, onChange }: { trades: { value: string; label: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+export function TradeChips({ trades, value, onChange }: { trades: { value: string; label: string }[]; value: string[]; onChange: (v: string[]) => void }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {trades.map((t) => {
@@ -221,11 +222,26 @@ export function AwardDialog({ opp, open, onOpenChange, canConfirm }: { opp: Oppo
   );
 }
 
+/** What the GC's submissions say about these scopes: KNU's price and, for a manager, its cost. */
+function awardFigures(opp: Opportunity, scopeIds: string[]): { amount: string; cost: string } {
+  const subs = opp.submissions.map((s) => ({ id: s.id, version: s.version, amount: s.amount, scopeIds: s.scopeIds, cost: s.snapshotSubtotalCost }));
+  const amount = quotedForAward(subs, opp.scopes.map((s) => ({ scopeId: s.scope.id, quotedAmount: s.quotedAmount })), scopeIds);
+  const { cost } = awardSource(subs, scopeIds, opp.scopes.map((s) => s.scope.id));
+  return { amount: amount === null ? "" : String(amount), cost: cost === null ? "" : String(cost) };
+}
+
+const COST_HELP = "Our cost for these scopes. It becomes the job's cost baseline; left empty, the job starts without one.";
+
 function AwardForm({ opp, canConfirm, onClose }: { opp: Opportunity; canConfirm: boolean; onClose: () => void }) {
   const pending = opp.scopes.filter((s) => s.status === "PENDING");
   const [kind, setKind] = useState<"VERBAL" | "WRITTEN" | "EXECUTED">(canConfirm ? "WRITTEN" : "VERBAL");
   const [scopeIds, setScopeIds] = useState(pending.map((s) => s.scope.id));
-  const [amount, setAmount] = useState(opp.latestAmount ? String(opp.latestAmount) : "");
+  const figures = awardFigures(opp, scopeIds);
+  // Follows the scopes picked until someone types over it.
+  const [typedAmount, setAmount] = useState<string | null>(null);
+  const [typedCost, setCost] = useState<string | null>(null);
+  const amount = typedAmount ?? figures.amount;
+  const cost = typedCost ?? figures.cost;
   const [awardedAt, setAwardedAt] = useState(new Date().toISOString().slice(0, 10));
   const [file, setFile] = useState<File | null>(null);
   const [notes, setNotes] = useState("");
@@ -240,7 +256,7 @@ function AwardForm({ opp, canConfirm, onClose }: { opp: Opportunity; canConfirm:
         setBusy(true);
         try {
           const evidenceFileId = file ? await uploadToLead(opp.leadId, file) : null;
-          award.mutate({ kind, scopeIds, amount: Number(amount), awardedAt, evidenceFileId, notes: notes || null }, { onSuccess: onClose });
+          award.mutate({ kind, scopeIds, amount: Number(amount), expectedCost: canConfirm && Number(cost) > 0 ? Number(cost) : null, awardedAt, evidenceFileId, notes: notes || null }, { onSuccess: onClose });
         } catch (err) {
           toast.error((err as Error).message);
         } finally {
@@ -271,6 +287,7 @@ function AwardForm({ opp, canConfirm, onClose }: { opp: Opportunity; canConfirm:
           <Field label="Awarded amount" id="a-amt"><Input id="a-amt" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
           <Field label="Date" id="a-date"><Input id="a-date" type="date" value={awardedAt} onChange={(e) => setAwardedAt(e.target.value)} /></Field>
         </div>
+        {canConfirm && <Field label="Expected cost" id="a-cost" help={COST_HELP}><Input id="a-cost" type="number" min={0} step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>}
         <Field label={confirmed ? "Award letter, LOI or subcontract (required)" : "Document (optional)"} id="a-file"><Input id="a-file" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} accept=".pdf,image/*,.doc,.docx" /></Field>
         <Field label="Notes" id="a-notes"><Textarea id="a-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} /></Field>
       </div>
@@ -283,12 +300,13 @@ function AwardForm({ opp, canConfirm, onClose }: { opp: Opportunity; canConfirm:
 }
 
 /** Confirm a verbal selection with its document → the job. */
-export function ConfirmAwardDialog({ opp, awardId, amount, open, onOpenChange }: { opp: Opportunity; awardId: string; amount: number; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function ConfirmAwardDialog({ opp, award, open, onOpenChange }: { opp: Opportunity; award: Award; open: boolean; onOpenChange: (o: boolean) => void }) {
   const [kind, setKind] = useState<"WRITTEN" | "EXECUTED">("WRITTEN");
-  const [value, setValue] = useState(String(amount));
+  const [value, setValue] = useState(String(award.amount));
+  const [cost, setCost] = useState(award.expectedCost !== null ? String(award.expectedCost) : awardFigures(opp, award.scopeIds).cost);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const confirm = useBidProjectAction<Record<string, unknown>, { job: { jobNumber: string } | null }>(`/api/bid-awards/${awardId}/confirm`, "POST", (o) => (o.job ? `${o.job.jobNumber} created` : "Award confirmed"));
+  const confirm = useBidProjectAction<Record<string, unknown>, { job: { jobNumber: string } | null }>(`/api/bid-awards/${award.id}/confirm`, "POST", (o) => (o.job ? `${o.job.jobNumber} created` : "Award confirmed"));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="md">
@@ -300,7 +318,7 @@ export function ConfirmAwardDialog({ opp, awardId, amount, open, onOpenChange }:
             setBusy(true);
             try {
               const evidenceFileId = await uploadToLead(opp.leadId, file);
-              confirm.mutate({ kind, amount: Number(value), evidenceFileId }, { onSuccess: () => onOpenChange(false) });
+              confirm.mutate({ kind, amount: Number(value), expectedCost: Number(cost) > 0 ? Number(cost) : null, evidenceFileId }, { onSuccess: () => onOpenChange(false) });
             } catch (err) {
               toast.error((err as Error).message);
             } finally {
@@ -319,6 +337,7 @@ export function ConfirmAwardDialog({ opp, awardId, amount, open, onOpenChange }:
             </Select>
           </Field>
           <Field label="Amount" id="c-amt"><Input id="c-amt" type="number" min={0} step="0.01" value={value} onChange={(e) => setValue(e.target.value)} /></Field>
+          <Field label="Expected cost" id="c-cost" help={COST_HELP}><Input id="c-cost" type="number" min={0} step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
           <Field label="Document" id="c-file"><Input id="c-file" type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} accept=".pdf,image/*,.doc,.docx" required /></Field>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>

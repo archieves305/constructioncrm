@@ -4,7 +4,7 @@ import { logger } from "@/lib/logger";
 import { runAnalyzeStep } from "./analyze-handlers";
 import { analyzeSteps, describeAnalyzeProgress } from "./analyze-plan";
 import { runIndexStep } from "./handlers";
-import { describeProgress, initialIndexSteps, MAX_STEP_ATTEMPTS, rollupJob, STALE_LOCK_MS, TICK_BUDGET_MS, type StepState } from "./plan";
+import { describeProgress, initialIndexSteps, LOCK_RENEW_MS, MAX_STEP_ATTEMPTS, rollupJob, STALE_LOCK_MS, TICK_BUDGET_MS, type StepState } from "./plan";
 import type { Prisma } from "@/generated/prisma/client";
 
 /**
@@ -87,6 +87,34 @@ async function claimStep(jobId: string, token: string): Promise<Claimed | null> 
   return rows[0] ?? null;
 }
 
+/**
+ * Write a step's outcome only while this tick still holds its lock. False when
+ * the step was reclaimed or cancelled meanwhile: the late outcome is dropped.
+ */
+async function settleStep(stepId: string, token: string, data: Prisma.PlanJobStepUpdateManyMutationInput): Promise<boolean> {
+  const r = await prisma.planJobStep.updateMany({ where: { id: stepId, status: "RUNNING", lockToken: token }, data });
+  return r.count === 1;
+}
+
+async function assertHeld(stepId: string, token: string): Promise<void> {
+  const n = await prisma.planJobStep.count({ where: { id: stepId, status: "RUNNING", lockToken: token } });
+  if (n === 0) throw new Error("the step was cancelled or taken over while it ran");
+}
+
+/** Run a step, renewing its lock so a slow one (a long model call) is not taken for dead. */
+async function whileRenewingLock<T>(stepId: string, token: string, run: () => Promise<T>): Promise<T> {
+  const timer = setInterval(() => {
+    void prisma.planJobStep
+      .updateMany({ where: { id: stepId, status: "RUNNING", lockToken: token }, data: { lockedAt: new Date() } })
+      .catch((e) => logger.warn("takeoff step lock not renewed", { stepId, error: String(e) }));
+  }, LOCK_RENEW_MS);
+  try {
+    return await run();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 async function runningAcrossApp(): Promise<number> {
   return prisma.planJobStep.count({ where: { status: "RUNNING", lockedAt: { gte: new Date(Date.now() - STALE_LOCK_MS) } } });
 }
@@ -142,14 +170,17 @@ export async function tick(jobId: string, budgetMs = TICK_BUDGET_MS): Promise<Ti
     if (!claimed) break;
     if (job.status === "PENDING") await prisma.planJob.update({ where: { id: jobId }, data: { status: "RUNNING", startedAt: new Date() } });
     try {
-      const result = await runStep(job, jobId, claimed.step_key);
-      await prisma.planJobStep.update({ where: { id: claimed.id }, data: { status: "DONE", result, finishedAt: new Date(), lockToken: null } });
+      const result = await whileRenewingLock(claimed.id, token, () => runStep(job, jobId, claimed.step_key, () => assertHeld(claimed.id, token)));
+      if (!(await settleStep(claimed.id, token, { status: "DONE", result, finishedAt: new Date(), lockToken: null }))) {
+        logger.warn("takeoff step finished after losing its lock; result dropped", { jobId, stepKey: claimed.step_key });
+        break;
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const giveUp = claimed.attempts >= MAX_STEP_ATTEMPTS;
       logger.warn("takeoff step failed", { jobId, stepKey: claimed.step_key, attempts: claimed.attempts, giveUp, message });
-      await prisma.planJobStep.update({ where: { id: claimed.id }, data: { status: giveUp ? "FAILED" : "PENDING", error: message.slice(0, 500), lockToken: null, lockedAt: null, finishedAt: giveUp ? new Date() : null } });
-      if (!giveUp) break; // let the next tick retry; do not spin on the same failure
+      const held = await settleStep(claimed.id, token, { status: giveUp ? "FAILED" : "PENDING", error: message.slice(0, 500), lockToken: null, lockedAt: null, finishedAt: giveUp ? new Date() : null });
+      if (!giveUp || !held) break; // let the next tick retry; do not spin on the same failure
     }
     ran++;
   }
@@ -158,9 +189,9 @@ export async function tick(jobId: string, budgetMs = TICK_BUDGET_MS): Promise<Ti
 
 type TickJob = { kind: "INDEX_DOCUMENT" | "ANALYZE_TAKEOFF"; planDocumentId: string | null; takeoffId: string | null; requestedByUserId: string };
 
-function runStep(job: TickJob, jobId: string, stepKey: string): Promise<Prisma.InputJsonValue> {
+function runStep(job: TickJob, jobId: string, stepKey: string, held: () => Promise<void>): Promise<Prisma.InputJsonValue> {
   if (job.kind === "INDEX_DOCUMENT" && job.planDocumentId) return runIndexStep({ jobId, planDocumentId: job.planDocumentId, stepKey });
-  if (job.kind === "ANALYZE_TAKEOFF" && job.takeoffId) return runAnalyzeStep({ jobId, takeoffId: job.takeoffId, stepKey, userId: job.requestedByUserId });
+  if (job.kind === "ANALYZE_TAKEOFF" && job.takeoffId) return runAnalyzeStep({ jobId, takeoffId: job.takeoffId, stepKey, userId: job.requestedByUserId, assertHeld: held });
   throw new Error(`no handler for ${job.kind}`);
 }
 

@@ -5,6 +5,7 @@ import { BID_SELECT, presentBid } from "./bids";
 import { PartnerError } from "./errors";
 import { advanceLastContact } from "./interactions";
 import { onBidSubmitted, type IntroCallResult } from "@/lib/bids/events";
+import { scopesPriced } from "@/lib/bids/proposal-plan";
 import { logger } from "@/lib/logger";
 
 /**
@@ -31,12 +32,14 @@ export type SubmissionInput = {
   recipientContactIds?: string[];
   evidenceFileId?: string | null;
   confirmedVia?: "manual" | "email" | "platform" | null;
+  /** The project scopes this price covers; unset = what the proposal version prices, else all the GC's scopes. */
+  scopeIds?: string[];
 };
 
 const clean = (v: string | null | undefined) => v?.trim() || null;
 
 export async function addSubmission(bidId: string, input: SubmissionInput, actorUserId: string) {
-  const bid = await prisma.bidInvitation.findUnique({ where: { id: bidId }, select: { id: true, leadId: true, organizationId: true, bidProjectId: true, status: true, number: true, submissions: { select: { version: true }, orderBy: { version: "desc" }, take: 1 } } });
+  const bid = await prisma.bidInvitation.findUnique({ where: { id: bidId }, select: { id: true, leadId: true, organizationId: true, bidProjectId: true, status: true, number: true, scopes: { select: { scopeId: true } }, submissions: { select: { version: true, scopeIds: true }, orderBy: { version: "desc" } } } });
   if (!bid) throw new PartnerError(404, "Bid not found");
   if (bid.status === "CLOSED") throw new PartnerError(409, "The bid is closed; reopen it to record another submission");
   if (input.estimateId && input.roofEstimateId) throw new PartnerError(400, "A submission links one estimate, not two");
@@ -62,16 +65,23 @@ export async function addSubmission(bidId: string, input: SubmissionInput, actor
   const recipients = [...new Set([...(input.recipientContactIds ?? []), ...(input.recipientContactId ? [input.recipientContactId] : [])])];
   const people = recipients.length ? await prisma.contact.findMany({ where: { id: { in: recipients } }, select: { id: true, organizationId: true, firstName: true, lastName: true, email: true } }) : [];
   if (people.length !== recipients.length || people.some((c) => c.organizationId !== bid.organizationId)) throw new PartnerError(400, "recipientContactIds: someone is not at this account");
+  const bidScopeIds = bid.scopes.map((s) => s.scopeId);
+  if (input.scopeIds?.some((s) => !bidScopeIds.includes(s))) throw new PartnerError(400, "scopeIds: this GC is not bidding one of those scopes");
+  let scopeIds = input.scopeIds ? [...new Set(input.scopeIds)] : [];
   if (input.proposalVersionId) {
-    const pv = await prisma.bidProposalVersion.findUnique({ where: { id: input.proposalVersionId }, select: { status: true, bidProjectId: true, organizationId: true } });
+    const pv = await prisma.bidProposalVersion.findUnique({ where: { id: input.proposalVersionId }, select: { status: true, bidProjectId: true, organizationId: true, lines: { select: { scopeId: true, kind: true } } } });
     if (!pv || !bid.bidProjectId || pv.bidProjectId !== bid.bidProjectId) throw new PartnerError(400, "proposalVersionId: not a proposal on this bid's project");
     if (pv.status !== "VERIFIED") throw new PartnerError(409, "Only a checked (confirmed) proposal can be recorded as sent");
     if (pv.organizationId && pv.organizationId !== bid.organizationId) throw new PartnerError(400, "That proposal version is priced for a different GC");
+    if (scopeIds.length === 0) scopeIds = scopesPriced(pv, bidScopeIds);
   }
   if (input.evidenceFileId) {
     const f = await prisma.file.findUnique({ where: { id: input.evidenceFileId }, select: { leadId: true, bidProjectId: true } });
     if (!f || (f.leadId !== bid.leadId && (!bid.bidProjectId || f.bidProjectId !== bid.bidProjectId))) throw new PartnerError(400, "evidenceFileId: not a file on this bid or its project");
   }
+  if (scopeIds.length === 0) scopeIds = bidScopeIds;
+  // The first price for a trade is an original, even when another trade's proposal already went to this GC.
+  const repriced = bid.submissions.some((s) => s.scopeIds.length === 0 || scopeIds.length === 0 || s.scopeIds.some((x) => scopeIds.includes(x)));
   const version = (bid.submissions[0]?.version ?? 0) + 1;
   const submittedAt = input.submittedAt ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(input.submittedAt) ? `${input.submittedAt}T12:00:00.000Z` : input.submittedAt) : new Date();
   if (Number.isNaN(submittedAt.getTime())) throw new PartnerError(400, "submittedAt: not a date");
@@ -80,11 +90,12 @@ export async function addSubmission(bidId: string, input: SubmissionInput, actor
       data: {
         bidInvitationId: bidId,
         version,
-        kind: input.kind ?? (version === 1 ? "ORIGINAL" : "REVISED"),
+        kind: input.kind ?? (repriced ? "REVISED" : "ORIGINAL"),
         amount: input.amount,
         estimateId: input.estimateId ?? null,
         roofEstimateId: input.roofEstimateId ?? null,
         ...snapshot,
+        scopeIds,
         submittedAt,
         method: input.method ?? "PLATFORM",
         recipientContactId: input.recipientContactId ?? recipients[0] ?? null,
@@ -118,7 +129,7 @@ export async function addSubmission(bidId: string, input: SubmissionInput, actor
       logger.error("bid intro call not raised", { bidId, submissionId: created.id, err: err instanceof Error ? err.message : String(err) });
     }
   }
-  await recordAudit({ actorUserId, entityType: "BidSubmission", entityId: created.id, action: version === 1 ? "bid_submitted" : "bid_revised", after: { bidId, version, amount: input.amount, estimateId: input.estimateId ?? null, roofEstimateId: input.roofEstimateId ?? null, method: input.method ?? "PLATFORM", proposalVersionId: input.proposalVersionId ?? null, recipients, evidenceFileId: input.evidenceFileId ?? null } });
+  await recordAudit({ actorUserId, entityType: "BidSubmission", entityId: created.id, action: version === 1 ? "bid_submitted" : "bid_revised", after: { bidId, version, amount: input.amount, scopeIds, estimateId: input.estimateId ?? null, roofEstimateId: input.roofEstimateId ?? null, method: input.method ?? "PLATFORM", proposalVersionId: input.proposalVersionId ?? null, recipients, evidenceFileId: input.evidenceFileId ?? null } });
   return { ...presentBid(await prisma.bidInvitation.findUniqueOrThrow({ where: { id: bidId }, select: BID_SELECT })), introCall };
 }
 

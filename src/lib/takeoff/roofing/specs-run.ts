@@ -16,7 +16,7 @@ const SPECS_ROLE_ORDER = ["roof_plan", "notes", "roof_details"] as const;
  * with line ids, to the model; its reading of the assembly saved on the
  * takeoff. "Not specified" is a valid, expected answer.
  */
-export async function runRoofSpecs(takeoffId: string, userId: string): Promise<Prisma.InputJsonValue> {
+export async function runRoofSpecs(takeoffId: string, userId: string, assertHeld: () => Promise<void>): Promise<Prisma.InputJsonValue> {
   const takeoff = await prisma.takeoff.findUnique({
     where: { id: takeoffId },
     select: {
@@ -52,6 +52,7 @@ export async function runRoofSpecs(takeoffId: string, userId: string): Promise<P
     maxTokens: 8_000,
     userId,
   });
+  await assertHeld();
   await saveRoofSpecs(takeoffId, res.output, { aiCallId: res.callId, promptVersion: ROOF_SPECS_PROMPT_VERSION, sheets: sheets.map((s) => s.sheetNumber) });
   return { assembly: res.output.assembly?.type ?? null, notSpecified: res.output.notSpecified.length, sheets: sheets.length, cached: res.cached, costUsd: res.costUsd, ms: res.durationMs };
 }

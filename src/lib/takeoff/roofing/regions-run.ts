@@ -16,7 +16,7 @@ import { describeRegionsSummary, measurementsFromRegions } from "./analyze";
  * replace the sheet's earlier unreviewed proposals. A sheet that is scanned
  * or not calibrated is skipped and says why.
  */
-export async function runRoofRegions(takeoffId: string, planSheetId: string, userId: string): Promise<Prisma.InputJsonValue> {
+export async function runRoofRegions(takeoffId: string, planSheetId: string, userId: string, assertHeld: () => Promise<void>): Promise<Prisma.InputJsonValue> {
   const sheet = await prisma.planSheet.findUnique({
     where: { id: planSheetId },
     select: { id: true, pageNumber: true, sheetNumber: true, title: true, widthPt: true, heightPt: true, scaleText: true, ptPerFt: true, isRaster: true, textKey: true, geometryKey: true, planDocument: { select: { id: true, file: { select: { storageKey: true } } } } },
@@ -60,6 +60,7 @@ export async function runRoofRegions(takeoffId: string, planSheetId: string, use
     userId,
   });
   const { measurements, summary } = measurementsFromRegions(res.output, { pxPerPt: img.pxPerPt, ptPerFt: sheet.ptPerFt, labels: cand.labels, segments: cand.segments, snapSegments: cand.segments }, res.callId);
+  await assertHeld(); // the call took minutes; a newer run may own this sheet by now
   const written = await replaceAiMeasurements(takeoffId, planSheetId, measurements, "roof_regions");
   return {
     sheet: sheetNumber,

@@ -1,6 +1,7 @@
 "use client";
 
 import { introCallsLine, type IntroCallToast } from "@/components/bids/intro-call-toast";
+import { TradeChips } from "@/components/bids/project-dialogs";
 import { FollowUpCard } from "@/components/bids/follow-up-card";
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -408,6 +409,7 @@ function SubmissionForm({ bid: b, onClose }: { bid: BidDetail; onClose: () => vo
   const first = b.submissions.length === 0;
   const [form, setForm] = useState({ amount: "", estimate: NONE, kind: (first ? "ORIGINAL" : "REVISED") as SubmissionKind, method: (b.platform === "EMAIL" ? "EMAIL" : "PLATFORM") as SubmissionMethod, submittedAt: format(new Date(), "yyyy-MM-dd"), recipientContactId: b.contactId ?? NONE, clarifications: "", exclusions: "", alternates: "", estimatingHours: b.estimatingHours != null ? String(b.estimatingHours) : "" });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const [scopeIds, setScopeIds] = useState(() => b.scopes.map((s) => s.scope.id));
   const save = useBidAction(b.id, "/submissions", (r: BidDetail & { introCall?: IntroCallToast }) => `${r.number} v${r.submissions[0]?.version ?? 1} recorded${introCallsLine([r.introCall])}`);
   const contactItems = [{ value: NONE, label: "—" }, ...(b.contact ? [{ value: b.contact.id, label: `${b.contact.firstName} ${b.contact.lastName}` }] : [])];
   const estItems = [{ value: NONE, label: "None" }, ...estimateItems];
@@ -429,6 +431,7 @@ function SubmissionForm({ bid: b, onClose }: { bid: BidDetail; onClose: () => vo
             exclusions: form.exclusions,
             alternates: form.alternates,
             estimatingHours: form.estimatingHours ? Number(form.estimatingHours) : null,
+            ...(b.scopes.length ? { scopeIds } : {}),
           },
           { onSuccess: onClose },
         );
@@ -448,6 +451,12 @@ function SubmissionForm({ bid: b, onClose }: { bid: BidDetail; onClose: () => vo
             <SelectContent>{estItems.map((e) => <SelectItem key={e.value} value={e.value}>{e.label}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
+        {b.scopes.length > 1 && (
+          <div className="space-y-1.5 sm:col-span-2">
+            <p className="text-sm font-medium">What this price covers</p>
+            <TradeChips trades={b.scopes.map((s) => ({ value: s.scope.id, label: s.scope.label }))} value={scopeIds} onChange={setScopeIds} />
+          </div>
+        )}
         <Field label="Amount" id="s-amount">
           <Input id="s-amount" type="number" min={0} step="0.01" inputMode="decimal" value={form.amount} onChange={(e) => set("amount", e.target.value)} required />
         </Field>
@@ -487,7 +496,7 @@ function SubmissionForm({ bid: b, onClose }: { bid: BidDetail; onClose: () => vo
       </Field>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        <Button type="submit" variant="brand" disabled={!form.amount || save.isPending}>{save.isPending ? "Saving…" : "Record"}</Button>
+        <Button type="submit" variant="brand" disabled={!form.amount || save.isPending || (b.scopes.length > 0 && scopeIds.length === 0)}>{save.isPending ? "Saving…" : "Record"}</Button>
       </DialogFooter>
     </form>
   );

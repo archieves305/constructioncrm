@@ -2,6 +2,7 @@ import type { BidPlatform, BidPrimeStatus, BidProjectStage, BidScopeStatus, BidL
 import { prisma } from "@/lib/db/prisma";
 import { recordAudit } from "@/lib/audit/record";
 import { leadAccessWhere } from "@/lib/access/records";
+import { canAdminPartners } from "@/lib/partners/access";
 import { PartnerError } from "@/lib/partners/errors";
 import { BID_SELECT, createBid, moveLeadStage, presentBid, type BidInput } from "@/lib/partners/bids";
 import { bidProjectNumber, canMovePrime, canMoveProject, canMoveScope, derivedProjectStage, opportunityOutcome, projectAddressKey, projectNameKey, projectStageNeeds } from "./states";
@@ -308,7 +309,7 @@ const PROJECT_SELECT = {
 export async function getProject(id: string, viewer: Viewer) {
   const project = await prisma.bidProject.findUnique({ where: { id }, select: PROJECT_SELECT });
   if (!project) throw new PartnerError(404, "Project not found");
-  const opportunities = await prisma.bidInvitation.findMany({ where: { bidProjectId: id, lead: leadAccessWhere(viewer) }, orderBy: { createdAt: "asc" }, select: { ...BID_SELECT, awards: { orderBy: { awardedAt: "asc" }, select: { id: true, kind: true, amount: true, awardedAt: true, evidenceFileId: true, notes: true, job: { select: { id: true, jobNumber: true, title: true } }, scopes: { select: { scopeId: true } } } }, lead: { select: { ...BID_SELECT.lead.select, assignedUser: PERSON } } } });
+  const opportunities = await prisma.bidInvitation.findMany({ where: { bidProjectId: id, lead: leadAccessWhere(viewer) }, orderBy: { createdAt: "asc" }, select: { ...BID_SELECT, awards: { orderBy: { awardedAt: "asc" }, select: { id: true, kind: true, amount: true, expectedCost: true, awardedAt: true, evidenceFileId: true, notes: true, job: { select: { id: true, jobNumber: true, title: true } }, scopes: { select: { scopeId: true } } } }, lead: { select: { ...BID_SELECT.lead.select, assignedUser: PERSON } } } });
   const total = await prisma.bidInvitation.count({ where: { bidProjectId: id } });
   // An own-only role that can open none of the project's GCs does not see the project.
   if (total > 0 && opportunities.length === 0 && project.owner?.id !== viewer.id) throw new PartnerError(404, "Project not found");
@@ -333,7 +334,7 @@ export async function getProject(id: string, viewer: Viewer) {
     opportunities: opportunities.map((o) => ({
       ...presentBid(o),
       owner: o.lead.assignedUser,
-      awards: o.awards.map((a) => ({ ...a, amount: Number(a.amount), scopeIds: a.scopes.map((s) => s.scopeId) })),
+      awards: o.awards.map((a) => ({ ...a, amount: Number(a.amount), expectedCost: canAdminPartners(viewer.role) && a.expectedCost !== null ? Number(a.expectedCost) : null, scopeIds: a.scopes.map((s) => s.scopeId) })),
     })),
     hiddenOpportunities: total - opportunities.length,
   };

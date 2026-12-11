@@ -116,7 +116,7 @@ export const BID_SELECT = {
   },
   submissions: {
     orderBy: { version: "desc" as const },
-    select: { id: true, version: true, kind: true, amount: true, estimateId: true, roofEstimateId: true, snapshotTotalPrice: true, snapshotSubtotalCost: true, submittedAt: true, method: true, alternates: true, clarifications: true, exclusions: true, fileId: true, createdAt: true, submittedBy: PERSON, recipientContact: { select: { id: true, firstName: true, lastName: true } } },
+    select: { id: true, version: true, kind: true, amount: true, estimateId: true, roofEstimateId: true, snapshotTotalPrice: true, snapshotSubtotalCost: true, scopeIds: true, submittedAt: true, method: true, alternates: true, clarifications: true, exclusions: true, fileId: true, createdAt: true, submittedBy: PERSON, recipientContact: { select: { id: true, firstName: true, lastName: true } } },
   },
 } satisfies Prisma.BidInvitationSelect;
 

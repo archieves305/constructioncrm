@@ -57,6 +57,8 @@ export function rollupJob(steps: readonly StepState[], current: PlanJobStatusNam
 export const MAX_STEP_ATTEMPTS = 3;
 /** A step locked longer than this was left by a process that died; it is reclaimed. */
 export const STALE_LOCK_MS = 3 * 60 * 1000;
+/** How often a running step renews its lock; well inside STALE_LOCK_MS. */
+export const LOCK_RENEW_MS = 45 * 1000;
 /** Steps a browser tick may run before answering (nginx cuts the request at 60 s). */
 export const TICK_BUDGET_MS = 40 * 1000;
 

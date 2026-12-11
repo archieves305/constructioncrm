@@ -218,6 +218,13 @@ export function amountForScopes(version: { bundleAdjustment: number; lines: read
 }
 
 /** Per scope, what this GC was quoted (null when the version priced the scope only inside a bundle). */
+/** Which of the GC's scopes a version prices. An unsplit base price covers all of them; [] when it prices none. */
+export function scopesPriced(version: { lines: readonly { scopeId: string | null; kind: string }[] }, scopeIds: readonly string[]): string[] {
+  const base = version.lines.filter((l) => l.kind === "BASE");
+  if (base.some((l) => l.scopeId === null)) return [...scopeIds];
+  return scopeIds.filter((id) => base.some((l) => l.scopeId === id));
+}
+
 export function quotedByScope(version: { lines: readonly { scopeId: string | null; kind: string; amount: number }[] }, scopeIds: readonly string[]): Map<string, number | null> {
   const out = new Map<string, number | null>();
   for (const id of scopeIds) {

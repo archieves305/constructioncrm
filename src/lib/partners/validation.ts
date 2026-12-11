@@ -239,6 +239,7 @@ export const bidSubmissionSchema = z.object({
   clarifications: text(5000),
   exclusions: text(5000),
   fileId: id.nullish(),
+  scopeIds: z.array(id).min(1, "Pick the scopes this price covers").max(20).optional(),
   estimatingHours: z.number().min(0).max(9999).nullish(),
 });
 export const bidReopenSchema = z.object({ force: z.boolean().optional() });

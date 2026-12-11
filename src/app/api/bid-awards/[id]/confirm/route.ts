@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession, unauthorized } from "@/lib/auth/helpers";
+import { withIdempotency } from "@/lib/api/idempotency";
 import { validateBody } from "@/lib/validation/body";
 import { canAdminPartners, PARTNER_DENIED_MESSAGE } from "@/lib/partners/access";
 import { partnerErrorResponse } from "@/lib/partners/validation";
@@ -18,11 +19,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!bidId) return NextResponse.json({ error: "Award not found" }, { status: 404 });
   const hidden = await guardBid(session.user, bidId);
   if (hidden) return hidden;
-  const v = await validateBody(request, confirmAwardSchema);
-  if (!v.ok) return v.response;
-  try {
-    return NextResponse.json(await confirmAward(id, v.data, session.user.id));
-  } catch (err) {
-    return partnerErrorResponse(err);
-  }
+  return withIdempotency(request, session.user.id, `POST /api/bid-awards/${id}/confirm`, async () => {
+    const v = await validateBody(request, confirmAwardSchema);
+    if (!v.ok) return v.response;
+    try {
+      return NextResponse.json(await confirmAward(id, v.data, session.user.id));
+    } catch (err) {
+      return partnerErrorResponse(err);
+    }
+  });
 }

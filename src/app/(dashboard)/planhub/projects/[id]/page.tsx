@@ -226,7 +226,7 @@ function GcCard({ o, canManage, canAdmin }: { o: Opportunity & { awards: Award[]
       </CardContent>
       <AwardDialog opp={o} open={awarding} onOpenChange={setAwarding} canConfirm={canAdmin} />
       {decision && <ScopeDecisionDialog oppScopeId={decision.id} label={decision.label} current={decision.status} open onOpenChange={(v) => !v && setDecision(null)} />}
-      {confirming && <ConfirmAwardDialog opp={o} awardId={confirming.id} amount={confirming.amount} open onOpenChange={(v) => !v && setConfirming(null)} />}
+      {confirming && <ConfirmAwardDialog opp={o} award={confirming} open onOpenChange={(v) => !v && setConfirming(null)} />}
     </Card>
   );
 }

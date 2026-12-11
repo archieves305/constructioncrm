@@ -6079,6 +6079,8 @@ model BidSubmission {
   proposalVersionId    String?             @map("proposal_version_id")
   evidenceFileId       String?             @map("evidence_file_id")
   confirmedVia         String?             @map("confirmed_via") // manual | email | platform
+  // BidProjectScope ids this price covered. Empty = not recorded: read as every scope the GC bids.
+  scopeIds             String[]            @default([]) @map("scope_ids")
   createdAt            DateTime            @default(now()) @map("created_at")
 
   bidInvitation    BidInvitation            @relation(fields: [bidInvitationId], references: [id], onDelete: Cascade)
@@ -6275,6 +6277,8 @@ model BidAward {
   amount          Decimal      @db.Decimal(12, 2)
   awardedAt       DateTime     @map("awarded_at")
   evidenceFileId  String?      @map("evidence_file_id")
+  // Our cost for the awarded scopes, typed at the award; the job's cost baseline. Null = the submission's own cost, when it matches.
+  expectedCost    Decimal?     @map("expected_cost") @db.Decimal(12, 2)
   notes           String?      @db.Text
   createdByUserId String       @map("created_by_user_id")
   createdAt       DateTime     @default(now()) @map("created_at")

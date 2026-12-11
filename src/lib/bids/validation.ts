@@ -68,9 +68,9 @@ export const scopeStatusSchema = z
   .refine((v) => v.status !== "LOST" || Boolean(v.lossReason), { message: "Say why it was lost", path: ["lossReason"] });
 
 export const awardSchema = z
-  .object({ kind: z.enum(["VERBAL", "WRITTEN", "EXECUTED"]), scopeIds: z.array(id).min(1).max(20), amount, awardedAt: when, evidenceFileId: id.nullish(), notes: text(5000) })
+  .object({ kind: z.enum(["VERBAL", "WRITTEN", "EXECUTED"]), scopeIds: z.array(id).min(1).max(20), amount, expectedCost: amount.nullish(), awardedAt: when, evidenceFileId: id.nullish(), notes: text(5000) })
   .refine((v) => v.kind === "VERBAL" || Boolean(v.evidenceFileId), { message: "Attach the award letter, LOI or signed subcontract", path: ["evidenceFileId"] });
-export const confirmAwardSchema = z.object({ kind: z.enum(["WRITTEN", "EXECUTED"]), amount: amount.optional(), evidenceFileId: id, awardedAt: when });
+export const confirmAwardSchema = z.object({ kind: z.enum(["WRITTEN", "EXECUTED"]), amount: amount.optional(), expectedCost: amount.nullish(), evidenceFileId: id, awardedAt: when });
 
 // ── Stage 1b: proposals ──────────────────────────────────────────────────
 

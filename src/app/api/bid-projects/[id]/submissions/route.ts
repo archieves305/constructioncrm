@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession, unauthorized } from "@/lib/auth/helpers";
+import { withIdempotency } from "@/lib/api/idempotency";
 import { validateBody } from "@/lib/validation/body";
 import { canManagePartners, PARTNER_DENIED_MESSAGE } from "@/lib/partners/access";
 import { partnerErrorResponse } from "@/lib/partners/validation";
@@ -15,11 +16,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   const hidden = await guardProject(session.user, id);
   if (hidden) return hidden;
-  const v = await validateBody(request, recordSubmissionsSchema);
-  if (!v.ok) return v.response;
-  try {
-    return NextResponse.json(await recordSubmissions(id, { versionId: v.data.versionId, entries: v.data.entries.map((e) => ({ ...e, submittedAt: e.submittedAt || null })) }, session.user), { status: 201 });
-  } catch (err) {
-    return partnerErrorResponse(err);
-  }
+  return withIdempotency(request, session.user.id, `POST /api/bid-projects/${id}/submissions`, async () => {
+    const v = await validateBody(request, recordSubmissionsSchema);
+    if (!v.ok) return v.response;
+    try {
+      return NextResponse.json(await recordSubmissions(id, { versionId: v.data.versionId, entries: v.data.entries.map((e) => ({ ...e, submittedAt: e.submittedAt || null })) }, session.user), { status: 201 });
+    } catch (err) {
+      return partnerErrorResponse(err);
+    }
+  });
 }

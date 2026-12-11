@@ -1,7 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { toast } from "sonner";
+import { createSendOnce } from "@/lib/api/send-once";
 import { fetchJson, retryServerErrors } from "@/lib/fetch-json";
 import type { OrgBadge } from "@/lib/partners/derive";
 
@@ -271,7 +273,7 @@ export const KIND_LABEL: Record<OrganizationKind, string> = {
 
 export const personName = (p: Person | null | undefined) => (p ? `${p.firstName} ${p.lastName}` : null);
 
-const json = (body: unknown, method: string): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const json = (body: unknown, method: string) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export function usePartnerOptions(enabled = true) {
   return useQuery<PartnerOptions>({ queryKey: ["partners", "options"], queryFn: () => fetchJson("/api/partners/options"), retry: retryServerErrors, staleTime: 60_000, enabled });
@@ -379,6 +381,7 @@ export type BidSubmission = {
   roofEstimateId: string | null;
   snapshotTotalPrice: number | null;
   snapshotSubtotalCost: number | null;
+  scopeIds: string[];
   submittedAt: string;
   method: SubmissionMethod;
   alternates: string | null;
@@ -464,6 +467,8 @@ export type Bid = {
     jobs: { id: string; jobNumber: string; title: string; contractAmount: number; billingMethod: string; currentStage: { name: string } | null }[];
     _count: { estimates: number; roofEstimates: number; planSets: number; files: number };
   };
+  /** The project scopes this GC is bidding; empty on a bid outside a PlanHub project. */
+  scopes: { id: string; quotedAmount: number | null; scope: { id: string; label: string } }[];
   submissions: BidSubmission[];
   latestAmount: number | null;
 };
@@ -509,11 +514,13 @@ export function useInvalidateBids() {
 
 export function useBidAction<T = BidDetail>(bidId: string, path: string, success: string | ((r: T) => string)) {
   const invalidate = useInvalidateBids();
+  const [sendOnce] = useState(() => createSendOnce());
   return useMutation({
-    mutationFn: (body: unknown) => fetchJson<T>(`/api/bids/${bidId}${path}`, json(body, "POST")),
+    mutationFn: (body: unknown) => sendOnce<T>(`/api/bids/${bidId}${path}`, json(body, "POST"), fetchJson),
     onSuccess: (r) => {
       invalidate();
-      toast.success(typeof success === "function" ? success(r) : success);
+      const message = typeof success === "function" ? success(r) : success;
+      toast.success(message, { id: message });
     },
     onError: (e: Error) => toast.error(e.message),
   });

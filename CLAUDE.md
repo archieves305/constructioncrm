@@ -615,6 +615,24 @@ The SSO cutover is **done and verified**; jgarcia's role is **decided**.
 
 ## 4. Session Log (latest — full history in [session-history.md](docs/project-memory/session-history.md))
 
+### 2026-12-10 — PlanHub bids Phase 0: three faults (built + dev-QA'd on `bid-phase0`, not deployed)
+
+First step of the approved PM-estimating plan. Migration `20261210120000_bid_award_scope_source` (additive:
+`bid_submissions.scope_ids`, backfilled from proposal lines; `bid_awards.expected_cost`).
+- **Award source**: pure `lib/bids/award-source.ts` traces each awarded scope to the newest submission that
+  priced it; its estimate / cost / proposal file go on the job only when the submissions priced exactly the
+  awarded scopes. "Expected cost" on both award dialogs (ADMIN / MANAGER; null in the API for others). A first
+  price for a second trade is ORIGINAL. Two awards at once: one job (the scope is claimed while PENDING).
+- **Double click**: `lib/api/send-once.ts` (one Idempotency-Key per distinct write) in both bid hooks;
+  `withIdempotency` on the two submission routes, award and confirm; `recordSubmissions` validates every GC
+  before writing and skips a send already on record.
+- **Takeoff runner**: outcomes are written only while the lock is held, the lock is renewed every 45 s, and an
+  AI step checks it still holds the step before saving.
+- Known, not changed: an uploaded proposal carries no internal cost, so its job has a baseline only when one is
+  typed; `latestAmount` (lists, pipeline value, analytics) still reads the last submission only, so a GC sent two
+  trades separately shows one trade's price.
+Gate: typecheck clean, lint 5/21, 2365 tests, build clean; API 17/17, headless dialog checks; QA rows removed.
+
 ### 2026-12-01 — Labor contracts paid in full fold away (built + dev-QA'd on `labor-paid-archive`, not deployed)
 
 "When the outstanding balance reaches zero it should be archived". Job → Field → Labor: a

@@ -3,7 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PlanhubStageKey } from "@/lib/bids/planhub/parse";
 import type { Suggestion } from "@/lib/bids/planhub/plan";
+import { useState } from "react";
 import { toast } from "sonner";
+import { createSendOnce } from "@/lib/api/send-once";
 import { fetchJson, retryServerErrors } from "@/lib/fetch-json";
 import type { Bid, LossReason } from "@/components/partners/use-partners";
 
@@ -18,7 +20,7 @@ type Person = { id: string; firstName: string; lastName: string; isActive?: bool
 export type OpportunityScope = { id: string; status: ScopeStatus; quotedAmount: number | null; awardId: string | null; lossReason: LossReason | null; decidedAt: string | null; scope: { id: string; label: string; serviceCategoryId: string } };
 
 /** A GC opportunity: the partners module's bid plus the project fields. */
-export type Opportunity = Bid & {
+export type Opportunity = Omit<Bid, "scopes"> & {
   bidProjectId: string | null;
   primeStatus: PrimeStatus;
   pmUserId: string | null;
@@ -31,7 +33,7 @@ export type Opportunity = Bid & {
   owner: Person | null;
 };
 
-export type Award = { id: string; kind: AwardKind; amount: number; awardedAt: string; evidenceFileId: string | null; notes: string | null; job: { id: string; jobNumber: string; title: string } | null; scopeIds: string[] };
+export type Award = { id: string; kind: AwardKind; amount: number; /** Managers only; null for everyone else. */ expectedCost: number | null; awardedAt: string; evidenceFileId: string | null; notes: string | null; job: { id: string; jobNumber: string; title: string } | null; scopeIds: string[] };
 
 export type ProjectDetail = {
   id: string;
@@ -125,7 +127,7 @@ export const QUEUE_HINT: Record<Queue, string> = {
   history: "Closed opportunities, newest first",
 };
 
-const json = (body: unknown, method: string): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const json = (body: unknown, method: string) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export function useInvalidateBidProjects() {
   const qc = useQueryClient();
@@ -157,11 +159,13 @@ export function useQueueCounts() {
 /** One POST/PUT/PATCH with a toast; every bid-project query refreshes after it. */
 export function useBidProjectAction<I, O = unknown>(url: string | ((i: I) => string), method: "POST" | "PUT" | "PATCH", success: string | ((o: O) => string)) {
   const invalidate = useInvalidateBidProjects();
+  const [sendOnce] = useState(() => createSendOnce());
   return useMutation({
-    mutationFn: (input: I) => fetchJson<O>(typeof url === "function" ? url(input) : url, json(input, method)),
+    mutationFn: (input: I) => sendOnce<O>(typeof url === "function" ? url(input) : url, json(input, method), fetchJson),
     onSuccess: (o: O) => {
       invalidate();
-      toast.success(typeof success === "function" ? success(o) : success);
+      const message = typeof success === "function" ? success(o) : success;
+      toast.success(message, { id: message }); // a double click shares one answer: one toast
     },
     onError: (e: Error) => toast.error(e.message),
   });
