@@ -615,7 +615,7 @@ The SSO cutover is **done and verified**; jgarcia's role is **decided**.
 
 ## 4. Session Log (latest — full history in [session-history.md](docs/project-memory/session-history.md))
 
-### 2026-12-10 — PlanHub bids Phase 0: three faults (built + dev-QA'd on `bid-phase0`, not deployed)
+### 2026-12-10 — PlanHub bids Phase 0: three faults (deployed `b53137d`)
 
 First step of the approved PM-estimating plan. Migration `20261210120000_bid_award_scope_source` (additive:
 `bid_submissions.scope_ids`, backfilled from proposal lines; `bid_awards.expected_cost`).
@@ -632,6 +632,10 @@ First step of the approved PM-estimating plan. Migration `20261210120000_bid_awa
   typed; `latestAmount` (lists, pipeline value, analytics) still reads the last submission only, so a GC sent two
   trades separately shows one trade's price.
 Gate: typecheck clean, lint 5/21, 2365 tests, build clean; API 17/17, headless dialog checks; QA rows removed.
+Deployed by Richard from a fresh clone (488 s, exit 0): BUILD_ID `6VX07m7LC9CdO5ZR74cxF` →
+`HkkJuZbCY0BGFYvxCVbi6`, migration applied (6 submissions backfilled with their trade), smoke 307 ×2, journal clean,
+backup `postgres-2026-12-11-003234.dump`. Seen on prod: BID-00006 v1 / v2 are the same demolition proposal recorded
+twice on 11-19; BID-00006 and BID-00009 show $19,100 / $38,100 where $106,600 / $110,600 is out (`latestAmount`).
 
 ### 2026-12-01 — Labor contracts paid in full fold away (built + dev-QA'd on `labor-paid-archive`, not deployed)
 
