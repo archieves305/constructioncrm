@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { JOB_LABEL_SELECT } from "@/lib/labels/select";
 import { permitLockOf } from "./access";
+import { isRecordFile, RECORD_FILE_INCLUDE } from "./generated";
 import { fileExists } from "./storage";
 
 /** What every file list loads: who uploaded it, the job and task it sits on, and whether the CRM generated it. */
@@ -10,7 +11,7 @@ export const FILE_LIST_INCLUDE = {
   task: { select: { id: true, title: true } },
   // A receipt says which expense it is for.
   expense: { select: { id: true, vendor: true, amount: true, incurredDate: true } },
-  _count: { select: { generatedDocuments: true, permitSubmissions: true, bidProposalVersions: true, bidAwardEvidence: true, bidSubmissionEvidence: true } },
+  ...RECORD_FILE_INCLUDE,
 } satisfies Prisma.FileInclude;
 
 type Row = Prisma.FileGetPayload<{ include: typeof FILE_LIST_INCLUDE }>;
@@ -25,14 +26,14 @@ export async function presentFiles(rows: readonly Row[]) {
   const present = await Promise.all(rows.map((r) => fileExists(r.storageKey)));
   return rows.map((r, i) => {
     // the storage key never leaves the server; the extracted text is the library's, and can be a whole plan set
-    const { storageKey: _key, extractedText: _text, _count, ...rest } = r;
+    const { storageKey: _key, extractedText: _text, _count, bidDocument, ...rest } = r;
     void _key;
     void _text;
     return {
       ...rest,
       expense: rest.expense ? { ...rest.expense, amount: Number(rest.expense.amount) } : null,
       missing: !present[i],
-      generated: (_count.generatedDocuments + _count.bidProposalVersions + _count.bidAwardEvidence + _count.bidSubmissionEvidence > 0),
+      generated: isRecordFile({ _count, bidDocument }),
       // a permit document sent in a frozen package, or issued by the department: kept as it is
       permitLock: permitLockOf({ permitDocType: rest.permitDocType, permitSubmissionCount: _count.permitSubmissions }),
     };

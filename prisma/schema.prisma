@@ -436,6 +436,8 @@ model User {
   // statements, banking letters, the W-9). ADMIN implicitly; MANAGER and
   // OFFICE_STAFF only with the grant; every read is audited.
   canViewRestrictedDocuments Boolean @default(false) @map("can_view_restricted_documents")
+  // Price drywall and plumbing bids on the projects they are assigned to (costs and margins included).
+  canEstimateBids            Boolean @default(false) @map("can_estimate_bids")
 
   // Task mail is internal work assignment, not marketing, so it has no
   // unsubscribe link — but a user who mutes here stops receiving it. The
@@ -608,6 +610,8 @@ model User {
   qualityInspectionsAccepted QualityInspection[]        @relation("QualityInspectionAcceptedBy")
   qualityFindingsReviewed    QualityInspectionFinding[] @relation("QualityFindingReviewedBy")
   guestSubmissionsReviewed   GuestSubmission[]          @relation("GuestSubmissionReviewedBy")
+  ownedEstimates             BidEstimate[]              @relation("BidEstimateOwner")
+  createdEstimates           BidEstimate[]              @relation("BidEstimateCreatedBy")
 
   @@map("users")
 }
@@ -1220,34 +1224,36 @@ model File {
   searchVector          Unsupported("tsvector")? @map("search_vector")
   createdAt             DateTime                 @default(now()) @map("created_at")
 
-  lead                  Lead?                      @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  job                   Job?                       @relation(fields: [jobId], references: [id], onDelete: SetNull)
-  expense               JobExpense?                @relation(fields: [expenseId], references: [id], onDelete: SetNull)
-  laborPaymentRequest   LaborPaymentRequest?       @relation(fields: [laborPaymentRequestId], references: [id], onDelete: SetNull)
-  laborPayment          LaborPayment?              @relation(fields: [laborPaymentId], references: [id], onDelete: SetNull)
-  permit                JobPermit?                 @relation(fields: [permitId], references: [id], onDelete: SetNull)
-  bidProject            BidProject?                @relation(fields: [bidProjectId], references: [id], onDelete: SetNull)
-  bidAwardEvidence      BidAward[]                 @relation("BidAwardEvidence")
-  bidProposalVersions   BidProposalVersion[]       @relation("BidProposalFile")
-  bidSubmissionEvidence BidSubmission[]            @relation("BidSubmissionEvidence")
-  uploadedBy            User                       @relation(fields: [uploadedByUserId], references: [id])
-  doorKnock             PropertyDoorKnock?         @relation(fields: [doorKnockId], references: [id], onDelete: SetNull)
-  task                  Task?                      @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  violationCase         CodeViolationCase?         @relation(fields: [violationCaseId], references: [id], onDelete: SetNull)
-  violationItem         CodeViolationItem?         @relation(fields: [violationItemId], references: [id], onDelete: SetNull)
-  generatedDocuments    GeneratedDocument[]
-  roofMeasurement       RoofMeasurement?
-  planDocument          PlanDocument?
-  bidSubmissions        BidSubmission[]
-  permitSubmissions     PermitSubmissionFile[]
-  correctionNotices     PermitCorrectionNotice[]
-  correctionItemFiles   PermitCorrectionItemFile[]
-  formFillOutputs       PermitFormFill[]           @relation("FormFillOutput")
-  formFillFlattened     PermitFormFill[]           @relation("FormFillFlattened")
-  permitProducts        PermitProduct[]            @relation("PermitProductDocument")
-  assistItems           PermitAssistItem[]
-  qualityInspection     QualityInspection?         @relation(fields: [qualityInspectionId], references: [id], onDelete: SetNull)
-  qualityPhoto          QualityInspectionPhoto?
+  lead                    Lead?                      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  job                     Job?                       @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  expense                 JobExpense?                @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  laborPaymentRequest     LaborPaymentRequest?       @relation(fields: [laborPaymentRequestId], references: [id], onDelete: SetNull)
+  laborPayment            LaborPayment?              @relation(fields: [laborPaymentId], references: [id], onDelete: SetNull)
+  permit                  JobPermit?                 @relation(fields: [permitId], references: [id], onDelete: SetNull)
+  bidProject              BidProject?                @relation(fields: [bidProjectId], references: [id], onDelete: SetNull)
+  bidAwardEvidence        BidAward[]                 @relation("BidAwardEvidence")
+  bidProposalVersions     BidProposalVersion[]       @relation("BidProposalFile")
+  bidSubmissionEvidence   BidSubmission[]            @relation("BidSubmissionEvidence")
+  uploadedBy              User                       @relation(fields: [uploadedByUserId], references: [id])
+  doorKnock               PropertyDoorKnock?         @relation(fields: [doorKnockId], references: [id], onDelete: SetNull)
+  task                    Task?                      @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  violationCase           CodeViolationCase?         @relation(fields: [violationCaseId], references: [id], onDelete: SetNull)
+  violationItem           CodeViolationItem?         @relation(fields: [violationItemId], references: [id], onDelete: SetNull)
+  generatedDocuments      GeneratedDocument[]
+  roofMeasurement         RoofMeasurement?
+  planDocument            PlanDocument?
+  bidSubmissions          BidSubmission[]
+  permitSubmissions       PermitSubmissionFile[]
+  correctionNotices       PermitCorrectionNotice[]
+  correctionItemFiles     PermitCorrectionItemFile[]
+  formFillOutputs         PermitFormFill[]           @relation("FormFillOutput")
+  formFillFlattened       PermitFormFill[]           @relation("FormFillFlattened")
+  permitProducts          PermitProduct[]            @relation("PermitProductDocument")
+  assistItems             PermitAssistItem[]
+  qualityInspection       QualityInspection?         @relation(fields: [qualityInspectionId], references: [id], onDelete: SetNull)
+  qualityPhoto            QualityInspectionPhoto?
+  bidProposalWordVersions BidProposalVersion[]       @relation("BidProposalWordFile")
+  bidDocument             BidDocument?
 
   @@index([leadId])
   @@index([jobId])
@@ -6081,6 +6087,8 @@ model BidSubmission {
   confirmedVia         String?             @map("confirmed_via") // manual | email | platform
   // BidProjectScope ids this price covered. Empty = not recorded: read as every scope the GC bids.
   scopeIds             String[]            @default([]) @map("scope_ids")
+  // Drywall and plumbing only: did the price go out under an approved estimate? Null = not asked (other trades, older records).
+  releaseStatus        BidReleaseStatus?   @map("release_status")
   createdAt            DateTime            @default(now()) @map("created_at")
 
   bidInvitation    BidInvitation            @relation(fields: [bidInvitationId], references: [id], onDelete: Cascade)
@@ -6222,6 +6230,8 @@ model BidProject {
   opportunities BidInvitation[]
   proposals     BidProposal[]
   files         File[]
+  documents     BidDocument[]
+  estimates     BidEstimate[]
 
   @@index([stage])
   @@index([addressKey])
@@ -6241,6 +6251,7 @@ model BidProjectScope {
   serviceCategory   ServiceCategory       @relation(fields: [serviceCategoryId], references: [id])
   opportunityScopes BidOpportunityScope[]
   proposalLines     BidProposalLine[]
+  estimates         BidEstimate[]
 
   @@unique([bidProjectId, serviceCategoryId, label])
   @@map("bid_project_scopes")
@@ -6294,60 +6305,69 @@ model BidAward {
 }
 
 model BidProposal {
-  id           String   @id @default(cuid())
-  bidProjectId String?  @map("bid_project_id")
-  number       String? // the proposal number printed on the document
-  title        String
-  createdAt    DateTime @default(now()) @map("created_at")
+  id            String   @id @default(cuid())
+  bidProjectId  String?  @map("bid_project_id")
+  number        String? // the proposal number printed on the document
+  title         String
+  // Made by the estimating module; null = uploaded.
+  bidEstimateId String?  @unique @map("bid_estimate_id")
+  createdAt     DateTime @default(now()) @map("created_at")
 
-  bidProject BidProject?          @relation(fields: [bidProjectId], references: [id], onDelete: Cascade)
-  versions   BidProposalVersion[]
+  bidProject  BidProject?          @relation(fields: [bidProjectId], references: [id], onDelete: Cascade)
+  versions    BidProposalVersion[]
+  bidEstimate BidEstimate?         @relation(fields: [bidEstimateId], references: [id], onDelete: SetNull)
 
   @@index([bidProjectId])
   @@map("bid_proposals")
 }
 
 model BidProposalVersion {
-  id                String            @id @default(cuid())
-  bidProposalId     String            @map("bid_proposal_id")
-  bidProjectId      String?           @map("bid_project_id")
-  version           Int
-  fileId            String?           @map("file_id")
-  sha256            String?
-  status            BidProposalStatus @default(EXTRACTING)
-  extractAttempts   Int               @default(0) @map("extract_attempts")
-  extractStartedAt  DateTime?         @map("extract_started_at")
-  extractError      String?           @map("extract_error") @db.Text
-  aiCallId          String?           @map("ai_call_id")
+  id                 String            @id @default(cuid())
+  bidProposalId      String            @map("bid_proposal_id")
+  bidProjectId       String?           @map("bid_project_id")
+  version            Int
+  fileId             String?           @map("file_id")
+  sha256             String?
+  status             BidProposalStatus @default(EXTRACTING)
+  extractAttempts    Int               @default(0) @map("extract_attempts")
+  extractStartedAt   DateTime?         @map("extract_started_at")
+  extractError       String?           @map("extract_error") @db.Text
+  aiCallId           String?           @map("ai_call_id")
   // { fields: { name: {value, source, confidence} }, conflicts: [...] } as the reader returned it.
-  extracted         Json?
-  proposalDate      DateTime?         @map("proposal_date")
-  validUntil        DateTime?         @map("valid_until")
-  currency          String            @default("USD")
-  total             Decimal?          @db.Decimal(12, 2)
+  extracted          Json?
+  proposalDate       DateTime?         @map("proposal_date")
+  validUntil         DateTime?         @map("valid_until")
+  currency           String            @default("USD")
+  total              Decimal?          @db.Decimal(12, 2)
   // A bundle price below the sum of its scope lines: total = Σ BASE lines + adjustment.
-  bundleAdjustment  Decimal?          @map("bundle_adjustment") @db.Decimal(12, 2)
-  inclusions        String?           @db.Text
-  exclusions        String?           @db.Text
-  alternates        String?           @db.Text
-  clarifications    String?           @db.Text
+  bundleAdjustment   Decimal?          @map("bundle_adjustment") @db.Decimal(12, 2)
+  inclusions         String?           @db.Text
+  exclusions         String?           @db.Text
+  alternates         String?           @db.Text
+  clarifications     String?           @db.Text
   // A GC-specific variant (its own price or document); null = for every GC.
-  organizationId    String?           @map("organization_id")
+  organizationId     String?           @map("organization_id")
   // Documents read with it (the PlanHub invitation email, a saved project page): File ids.
-  supportingFileIds String[]          @default([]) @map("supporting_file_ids")
+  supportingFileIds  String[]          @default([]) @map("supporting_file_ids")
   // Text pasted beside the upload (an invitation email body).
-  supportingText    String?           @map("supporting_text") @db.Text
-  verifiedByUserId  String?           @map("verified_by_user_id")
-  verifiedAt        DateTime?         @map("verified_at")
-  createdByUserId   String            @map("created_by_user_id")
-  createdAt         DateTime          @default(now()) @map("created_at")
-  updatedAt         DateTime          @updatedAt @map("updated_at")
+  supportingText     String?           @map("supporting_text") @db.Text
+  verifiedByUserId   String?           @map("verified_by_user_id")
+  verifiedAt         DateTime?         @map("verified_at")
+  // The approved estimate revision this document was drawn from.
+  estimateRevisionId String?           @map("estimate_revision_id")
+  // The same proposal as a Word file, when the estimating module wrote it.
+  wordFileId         String?           @map("word_file_id")
+  createdByUserId    String            @map("created_by_user_id")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
 
-  proposal     BidProposal       @relation(fields: [bidProposalId], references: [id], onDelete: Cascade)
-  file         File?             @relation("BidProposalFile", fields: [fileId], references: [id], onDelete: SetNull)
-  organization Organization?     @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-  lines        BidProposalLine[]
-  submissions  BidSubmission[]
+  proposal         BidProposal          @relation(fields: [bidProposalId], references: [id], onDelete: Cascade)
+  file             File?                @relation("BidProposalFile", fields: [fileId], references: [id], onDelete: SetNull)
+  wordFile         File?                @relation("BidProposalWordFile", fields: [wordFileId], references: [id], onDelete: SetNull)
+  organization     Organization?        @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  lines            BidProposalLine[]
+  submissions      BidSubmission[]
+  estimateRevision BidEstimateRevision? @relation(fields: [estimateRevisionId], references: [id], onDelete: SetNull)
 
   @@unique([bidProposalId, version])
   @@unique([bidProjectId, sha256])
@@ -7789,4 +7809,203 @@ model QualityInspectionFinding {
 
   @@index([inspectionId, review])
   @@map("quality_inspection_findings")
+}
+
+// ── Bid estimating (drywall, plumbing) ──────────────────────────────────────
+
+enum BidEstimateStatus {
+  DRAFT
+  IN_APPROVAL
+  APPROVED
+  RETURNED
+  SUPERSEDED
+}
+
+enum BidDocumentKind {
+  PLANS
+  SPECS
+  ADDENDUM
+  RFI_ANSWER
+  QUOTE
+  OTHER
+}
+
+enum BidDocumentAnswer {
+  INCLUDED
+  NO_CHANGE
+}
+
+enum BidApprovalAction {
+  REQUESTED
+  WITHDRAWN
+  RETURNED
+  APPROVED
+  ISSUED
+}
+
+enum BidEstimatingKind {
+  RATES
+  POLICY
+}
+
+enum BidReleaseStatus {
+  APPROVED
+  NOT_APPROVED
+}
+
+/// One trade's price for a bid project (or for one package of it).
+model BidEstimate {
+  id              String   @id @default(cuid())
+  bidProjectId    String   @map("bid_project_id")
+  scopeId         String   @map("scope_id")
+  trade           String // drywall | plumbing (CHECK)
+  code            String   @unique // BP-00001-D1
+  packageLabel    String   @default("Base bid") @map("package_label")
+  ownerUserId     String   @map("owner_user_id")
+  createdByUserId String   @map("created_by_user_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  bidProject BidProject            @relation(fields: [bidProjectId], references: [id])
+  scope      BidProjectScope       @relation(fields: [scopeId], references: [id])
+  owner      User                  @relation("BidEstimateOwner", fields: [ownerUserId], references: [id])
+  createdBy  User                  @relation("BidEstimateCreatedBy", fields: [createdByUserId], references: [id])
+  revisions  BidEstimateRevision[]
+  issues     BidEstimateIssue[]
+  answers    BidDocumentReview[]
+  proposal   BidProposal?
+
+  @@unique([bidProjectId, scopeId, packageLabel])
+  @@index([ownerUserId])
+  @@map("bid_estimates")
+}
+
+/// A saved state of an estimate. Only a DRAFT changes; the rest are records.
+model BidEstimateRevision {
+  id              String            @id @default(cuid())
+  estimateId      String            @map("estimate_id")
+  number          Int // CHECK >= 1
+  parentId        String?           @map("parent_id")
+  status          BidEstimateStatus @default(DRAFT)
+  reason          String            @db.Text // why this revision exists
+  // EstimateContent (src/lib/bid-estimates/content.ts), validated on every write.
+  content         Json
+  ratesVersionId  String            @map("rates_version_id")
+  policyVersionId String            @map("policy_version_id")
+  // Computed from content + rates on every save, never typed.
+  bidTotal        Decimal           @default(0) @map("bid_total") @db.Decimal(12, 2)
+  directCost      Decimal           @default(0) @map("direct_cost") @db.Decimal(12, 2)
+  // Set when approval is asked for: sha256 of content + rates + policy + documents.
+  contentHash     String?           @map("content_hash")
+  documentIds     String[]          @default([]) @map("document_ids")
+  lockVersion     Int               @default(0) @map("lock_version")
+  createdByUserId String            @map("created_by_user_id")
+  approvedAt      DateTime?         @map("approved_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+
+  estimate         BidEstimate           @relation(fields: [estimateId], references: [id])
+  rates            BidEstimatingVersion  @relation("RevisionRates", fields: [ratesVersionId], references: [id])
+  policy           BidEstimatingVersion  @relation("RevisionPolicy", fields: [policyVersionId], references: [id])
+  approvals        BidEstimateApproval[]
+  proposalVersions BidProposalVersion[]
+
+  @@unique([estimateId, number])
+  @@index([status])
+  @@map("bid_estimate_revisions")
+}
+
+/// Something only the GC, a supplier or the designer can answer.
+model BidEstimateIssue {
+  id               String    @id @default(cuid())
+  estimateId       String    @map("estimate_id")
+  question         String    @db.Text
+  exposure         Decimal?  @db.Decimal(12, 2) // what it could cost us
+  blocking         Boolean   @default(false)
+  resolution       String?   @db.Text
+  resolvedAt       DateTime? @map("resolved_at")
+  resolvedByUserId String?   @map("resolved_by_user_id")
+  createdByUserId  String    @map("created_by_user_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  estimate BidEstimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+
+  @@index([estimateId])
+  @@map("bid_estimate_issues")
+}
+
+/// A document the price is based on. Every estimate on the project answers it.
+model BidDocument {
+  id              String          @id @default(cuid())
+  bidProjectId    String          @map("bid_project_id")
+  // Null when the set is too big to upload and stays where it is.
+  fileId          String?         @unique @map("file_id")
+  location        String? // where it is kept when there is no file: "PlanHub, Documents tab"
+  kind            BidDocumentKind
+  label           String // "Addendum 2"
+  issuedOn        DateTime?       @map("issued_on")
+  // Filed by mistake: kept, but no longer asks for an answer.
+  voidedAt        DateTime?       @map("voided_at")
+  voidReason      String?         @map("void_reason") @db.Text
+  createdByUserId String          @map("created_by_user_id")
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  bidProject BidProject          @relation(fields: [bidProjectId], references: [id])
+  file       File?               @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  answers    BidDocumentReview[]
+
+  @@index([bidProjectId])
+  @@map("bid_documents")
+}
+
+model BidDocumentReview {
+  id         String            @id @default(cuid())
+  documentId String            @map("document_id")
+  estimateId String            @map("estimate_id")
+  answer     BidDocumentAnswer
+  note       String?           @db.Text
+  byUserId   String            @map("by_user_id")
+  createdAt  DateTime          @default(now()) @map("created_at")
+  updatedAt  DateTime          @updatedAt @map("updated_at")
+
+  document BidDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  estimate BidEstimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, estimateId])
+  @@map("bid_document_reviews")
+}
+
+/// Append-only: who asked, returned, approved or issued, and exactly what.
+model BidEstimateApproval {
+  id          String            @id @default(cuid())
+  revisionId  String            @map("revision_id")
+  action      BidApprovalAction
+  contentHash String?           @map("content_hash")
+  actorUserId String            @map("actor_user_id")
+  note        String?           @db.Text
+  // [{ code, message, reason }] the approver passed
+  overrides   Json?
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  revision BidEstimateRevision @relation(fields: [revisionId], references: [id])
+
+  @@index([revisionId])
+  @@map("bid_estimate_approvals")
+}
+
+/// Crew rates, prices and margins (RATES) and release limits (POLICY). Append-only; the highest version is current.
+model BidEstimatingVersion {
+  id              String            @id @default(cuid())
+  kind            BidEstimatingKind
+  version         Int
+  data            Json
+  note            String            @db.Text
+  createdByUserId String?           @map("created_by_user_id")
+  createdAt       DateTime          @default(now()) @map("created_at")
+
+  revisionsByRates  BidEstimateRevision[] @relation("RevisionRates")
+  revisionsByPolicy BidEstimateRevision[] @relation("RevisionPolicy")
+
+  @@unique([kind, version])
+  @@map("bid_estimating_versions")
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Prisma, type RoleName } from "@/generated/prisma/client";
+import { Prisma, type BidStatus, type RoleName } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { recordAudit } from "@/lib/audit/record";
 import { runAiCall } from "@/lib/ai/calls";
@@ -11,7 +11,6 @@ import { logger } from "@/lib/logger";
 import { leadAccessWhere } from "@/lib/access/records";
 import { PartnerError } from "@/lib/partners/errors";
 import { readyProblems, setBidStatus } from "@/lib/partners/bids";
-import { canTransition } from "@/lib/partners/bid-state";
 import { addOpportunity, createProject, findProjectMatches, setOpportunityScopes, type ProjectInput } from "./project";
 import { confirmProblems, draftFromExtraction, emptyDraft, isStaleExtraction, MAX_EXTRACT_ATTEMPTS, STALE_EXTRACT_MS, type Extraction, type ReviewDraft, LINE_KINDS } from "./proposal-plan";
 import { xlsxToText } from "./xlsx-text";
@@ -272,6 +271,18 @@ export type ConfirmProposalInput = {
 
 const day = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? new Date(`${v.slice(0, 10)}T12:00:00.000Z`) : null);
 
+/** Estimating, then Ready to submit once a checked proposal and someone to send it to are there. Never to Submitted, and never backwards. */
+export async function advanceToReady(bidId: string, actorUserId: string): Promise<BidStatus> {
+  let status = (await prisma.bidInvitation.findUniqueOrThrow({ where: { id: bidId }, select: { status: true } })).status;
+  const path: BidStatus[] = status === "TRACKING" ? ["INVITED", "ESTIMATING", "READY_TO_SUBMIT"] : status === "INVITED" || status === "DECIDING" ? ["ESTIMATING", "READY_TO_SUBMIT"] : status === "ESTIMATING" ? ["READY_TO_SUBMIT"] : [];
+  for (const step of path) {
+    if (step === "READY_TO_SUBMIT" && (await readyProblems(bidId)).length) break;
+    await setBidStatus(bidId, step, undefined, actorUserId);
+    status = step;
+  }
+  return status;
+}
+
 /**
  * Confirm: file the version on its project (made now if needed), make the
  * scopes its lines price, add or update the GCs it goes to, and mark it
@@ -368,18 +379,7 @@ export async function confirmVersion(id: string, input: ConfirmProposalInput, vi
       if (add.length && bid.status !== "CLOSED") await setOpportunityScopes(bid.id, [...have, ...add], viewer.id);
       if (g.bidDueAt || g.contactId) await prisma.bidInvitation.update({ where: { id: bid.id }, data: { ...(g.bidDueAt ? { bidDueAt: /^\d{4}-\d{2}-\d{2}$/.test(g.bidDueAt) ? new Date(`${g.bidDueAt}T12:00:00.000Z`) : new Date(g.bidDueAt) } : {}), ...(g.contactId ? { contactId: g.contactId } : {}) } });
     }
-    let status = bid.status;
-    for (const step of ["ESTIMATING", "READY_TO_SUBMIT"] as const) {
-      const cur = (await prisma.bidInvitation.findUniqueOrThrow({ where: { id: bid.id }, select: { status: true } })).status;
-      status = cur;
-      if (cur === step || cur === "CLOSED" || cur === "SUBMITTED" || cur === "SHORTLISTED") break;
-      if (cur === "TRACKING") await setBidStatus(bid.id, "INVITED", undefined, viewer.id);
-      const now = (await prisma.bidInvitation.findUniqueOrThrow({ where: { id: bid.id }, select: { status: true } })).status;
-      if (!canTransition(now, step)) break;
-      if (step === "READY_TO_SUBMIT" && (await readyProblems(bid.id)).length) break;
-      await setBidStatus(bid.id, step, undefined, viewer.id);
-      status = step;
-    }
+    const status = await advanceToReady(bid.id, viewer.id);
     opportunities.push({ bidId: bid.id, number: bid.number, status, ready: await readyProblems(bid.id) });
   }
   await recordAudit({ actorUserId: viewer.id, entityType: "BidProposalVersion", entityId: id, action: "bid_proposal_verified", after: { projectId, proposalId: result.proposalId, version: result.version, total: input.total, lines: input.lines.length, superseded: result.superseded, organizationId: input.organizationId, gcs: opportunities.map((o) => o.number) } });
