@@ -133,7 +133,7 @@ export function presentBid(b: BidRow) {
     scopes: b.scopes.map((sc) => ({ ...sc, quotedAmount: num(sc.quotedAmount) })),
     lead: { ...b.lead, estimatedJobValue: num(b.lead.estimatedJobValue), jobs: b.lead.jobs.map((j) => ({ ...j, contractAmount: Number(j.contractAmount) })), trades: b.lead.services.map((s) => s.serviceCategory) },
     submissions: b.submissions.map((s) => ({ ...s, amount: Number(s.amount), snapshotTotalPrice: num(s.snapshotTotalPrice), snapshotSubtotalCost: num(s.snapshotSubtotalCost) })),
-    latestAmount: latestAmount(b.submissions.map((s) => ({ version: s.version, amount: Number(s.amount) }))),
+    latestAmount: latestAmount(b.submissions.map((s) => ({ version: s.version, amount: Number(s.amount), scopeIds: s.scopeIds })), b.scopes.map((x) => ({ scopeId: x.scope.id, quotedAmount: num(x.quotedAmount) }))),
     statusLabel: BID_STATUS_LABEL[b.status],
   };
 }

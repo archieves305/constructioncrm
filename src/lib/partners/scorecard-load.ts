@@ -121,6 +121,11 @@ export async function loadHealth(orgIds: string[], now: Date = new Date()): Prom
   return out;
 }
 
+const PRICE_SELECT = { submissions: { select: { version: true, amount: true, scopeIds: true } }, scopes: { select: { scopeId: true, quotedAmount: true } } } satisfies Prisma.BidInvitationSelect;
+/** The bid's price as it stands with the GC, every trade counted once. */
+const priceSent = (b: Prisma.BidInvitationGetPayload<{ select: typeof PRICE_SELECT }>) =>
+  latestAmount(b.submissions.map((s) => ({ ...s, amount: Number(s.amount) })), b.scopes.map((s) => ({ scopeId: s.scopeId, quotedAmount: s.quotedAmount === null ? null : Number(s.quotedAmount) })));
+
 const BID_KPI_SELECT = {
   id: true,
   organizationId: true,
@@ -137,7 +142,7 @@ const BID_KPI_SELECT = {
   winningPrice: true,
   lead: { select: { estimatedJobValue: true, county: true, jobs: { select: { id: true } }, services: { select: { serviceCategory: { select: { id: true, name: true } } } } } },
   organization: { select: { id: true, name: true, markets: true, ownerUserId: true, owner: { select: { firstName: true, lastName: true } } } },
-  submissions: { select: { version: true, amount: true } },
+  ...PRICE_SELECT,
 } satisfies Prisma.BidInvitationSelect;
 type BidRow = Prisma.BidInvitationGetPayload<{ select: typeof BID_KPI_SELECT }>;
 
@@ -151,7 +156,7 @@ function kpiRow(b: BidRow): BidRowForKpi {
     submittedAt: b.submittedAt,
     outcomeAt: b.outcomeAt,
     estimatedValue: b.lead.estimatedJobValue === null ? null : Number(b.lead.estimatedJobValue),
-    latestAmount: latestAmount(b.submissions.map((s) => ({ version: s.version, amount: Number(s.amount) }))),
+    latestAmount: priceSent(b),
     awardedAmount: b.awardedAmount === null ? null : Number(b.awardedAmount),
     lossReason: b.lossReason,
     estimatingHours: b.estimatingHours === null ? null : Number(b.estimatingHours),
@@ -163,7 +168,7 @@ function priceGap(rows: BidRow[], w: Window): number | null {
   const gaps = rows
     .filter((b) => b.outcome === "LOST" && b.winningPrice && b.outcomeAt && b.outcomeAt >= w.from && b.outcomeAt <= w.to)
     .map((b) => {
-      const ours = latestAmount(b.submissions.map((s) => ({ version: s.version, amount: Number(s.amount) })));
+      const ours = priceSent(b);
       const theirs = Number(b.winningPrice);
       return ours !== null && theirs > 0 ? (ours - theirs) / theirs : null;
     })
@@ -328,10 +333,10 @@ export async function loadBdKpis(rw: ReportWindow, period: Period) {
 export async function loadBdSummary(now: Date = new Date()) {
   const soon = new Date(now.getTime() + 7 * MS_DAY);
   const [open, due, followUps] = await Promise.all([
-    prisma.bidInvitation.findMany({ where: { status: { not: "CLOSED" } }, select: { lead: { select: { estimatedJobValue: true } }, submissions: { select: { version: true, amount: true } } } }),
+    prisma.bidInvitation.findMany({ where: { status: { not: "CLOSED" } }, select: { lead: { select: { estimatedJobValue: true } }, ...PRICE_SELECT } }),
     prisma.bidInvitation.count({ where: { status: { in: ["TRACKING", "INVITED", "DECIDING", "ESTIMATING"] }, bidDueAt: { lte: soon } } }),
     prisma.task.count({ where: { organizationId: { not: null }, sourceKey: { startsWith: "org:" }, status: { in: [...OPEN_TASK_STATUSES] }, activatedAt: { not: null }, dueAt: { lt: now } } }),
   ]);
-  const value = open.reduce((s, b) => s + (latestAmount(b.submissions.map((x) => ({ version: x.version, amount: Number(x.amount) }))) ?? num(b.lead.estimatedJobValue)), 0);
+  const value = open.reduce((s, b) => s + (priceSent(b) ?? num(b.lead.estimatedJobValue)), 0);
   return { openBids: open.length, openBidValue: Math.round(value), bidsDueThisWeek: due, overdueFollowUps: followUps };
 }

@@ -1,3 +1,4 @@
+import { pricedScopes } from "@/lib/partners/bid-state";
 import { prisma } from "@/lib/db/prisma";
 import { createTask } from "@/lib/tasks/create";
 import { addWorkingDays } from "@/lib/time/working-days";
@@ -93,11 +94,11 @@ export async function onBidSubmitted(bidId: string, submissionId: string, actorU
       pmUser: { select: { id: true, firstName: true, lastName: true, isActive: true } },
       contact: { select: { firstName: true, lastName: true, title: true, phone: true, mobile: true, email: true, isActive: true } },
       bidProject: { select: { name: true, timeZone: true } },
-      scopes: { select: { scope: { select: { label: true, sortOrder: true } } } },
+      scopes: { select: { scopeId: true, scope: { select: { label: true, sortOrder: true } } } },
       lead: { select: { services: { select: { serviceCategory: { select: { name: true } } } } } },
     },
   });
-  const s = await prisma.bidSubmission.findUnique({ where: { id: submissionId }, select: { submittedAt: true, amount: true, recipients: { select: { contact: { select: { firstName: true, lastName: true, title: true, phone: true, mobile: true, email: true } } } } } });
+  const s = await prisma.bidSubmission.findUnique({ where: { id: submissionId }, select: { scopeIds: true, submittedAt: true, amount: true, recipients: { select: { contact: { select: { firstName: true, lastName: true, title: true, phone: true, mobile: true, email: true } } } } } });
   if (!b || !s) return none;
 
   // Known GC: a submission on another of their bids, or a bid they awarded us.
@@ -111,7 +112,7 @@ export async function onBidSubmitted(bidId: string, submissionId: string, actorU
   }
 
   const scopes = b.scopes.length
-    ? [...b.scopes].sort((x, y) => x.scope.sortOrder - y.scope.sortOrder).map((x) => x.scope.label)
+    ? pricedScopes([s], b.scopes).sort((x, y) => x.scope.sortOrder - y.scope.sortOrder).map((x) => x.scope.label)
     : b.lead.services.map((x) => x.serviceCategory.name);
   const tz = b.bidProject?.timeZone ?? APP_TIME_ZONE;
   const plan = introCallPlan({

@@ -75,9 +75,41 @@ export function bidNumber(n: number): string {
   return `BID-${String(n).padStart(5, "0")}`;
 }
 
-/** The newest version's amount, or nothing submitted yet. */
-export function latestAmount(submissions: readonly { version: number; amount: number | string }[]): number | null {
+export type SentPrice = { version: number; amount: number; /** Scopes it priced; empty = not recorded, read as all of them. */ scopeIds: readonly string[] };
+export type ScopeQuote = { scopeId: string; quotedAmount: number | null };
+
+/**
+ * What KNU has in front of the GC: the latest price of every trade, added up.
+ * Trades often go out as separate proposals, so the newest submission alone
+ * may be one trade of several. A revision replaces only the trades it prices;
+ * when that leaves part of an older combined price standing, the part counts
+ * at its own quote, and not at all when no split is known. Null = nothing sent.
+ */
+export function latestAmount(submissions: readonly SentPrice[], scopes: readonly ScopeQuote[]): number | null {
   if (submissions.length === 0) return null;
-  const top = [...submissions].sort((a, b) => b.version - a.version)[0]!;
-  return Number(top.amount);
+  const all = scopes.map((s) => s.scopeId);
+  const counted = new Set<string>();
+  let total = 0;
+  [...submissions]
+    .sort((a, b) => b.version - a.version)
+    .forEach((s, i) => {
+      const covers = s.scopeIds.length ? [...s.scopeIds] : all;
+      const standing = covers.filter((id) => !counted.has(id));
+      // a bid without scopes has one price, its newest
+      if (standing.length === covers.length && (covers.length > 0 || i === 0)) total += s.amount;
+      else {
+        const quotes = standing.map((id) => scopes.find((x) => x.scopeId === id)?.quotedAmount ?? null);
+        if (quotes.every((q) => q !== null)) total += quotes.reduce<number>((t, q) => t + (q ?? 0), 0);
+      }
+      covers.forEach((id) => counted.add(id));
+    });
+  return Math.round(total * 100) / 100;
+}
+
+/** The scopes a price went out for, in the order given; all of them when a submission does not say. */
+export function pricedScopes<T extends { scopeId: string }>(submissions: readonly { scopeIds: readonly string[] }[], scopes: readonly T[]): T[] {
+  if (submissions.some((s) => s.scopeIds.length === 0)) return [...scopes];
+  const sent = new Set(submissions.flatMap((s) => [...s.scopeIds]));
+  const hit = scopes.filter((s) => sent.has(s.scopeId));
+  return hit.length ? hit : [...scopes];
 }

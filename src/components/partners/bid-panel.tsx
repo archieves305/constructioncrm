@@ -138,7 +138,7 @@ function FactsCard({ bid: b, onEdit, onSubmit, onClose }: { bid: BidDetail; onEd
         <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
           <Fact label="Trades">{b.lead.trades.map((t) => t.name).join(", ") || "—"}</Fact>
           <Fact label="Estimated value">{usd(b.lead.estimatedJobValue)}</Fact>
-          <Fact label="Latest price sent">{b.latestAmount == null ? "Not submitted" : usd(b.latestAmount)}</Fact>
+          <Fact label="Price sent">{b.latestAmount == null ? "Not submitted" : usd(b.latestAmount)}</Fact>
           <Fact label="From">
             {b.platformUrl ? <a href={b.platformUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-tone-info-fg hover:underline">{platform}<ExternalLink className="size-3" /></a> : platform}
             {b.platformRef && <span className="ml-1 text-muted-foreground">· {b.platformRef}</span>}

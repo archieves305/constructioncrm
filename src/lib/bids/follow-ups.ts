@@ -7,6 +7,7 @@ import { sendEmail } from "@/lib/email/send";
 import { escapeHtml } from "@/lib/email/escape";
 import { closeAutoTask } from "@/lib/tasks/auto-tasks";
 import { logInteraction } from "@/lib/partners/interactions";
+import { latestAmount, pricedScopes } from "@/lib/partners/bid-state";
 import { PartnerError } from "@/lib/partners/errors";
 import { addWorkingDays } from "@/lib/time/working-days";
 import { APP_TIME_ZONE, atLocalTime, isDayKey, localDateKey, todayKey } from "@/lib/time/zone";
@@ -43,9 +44,9 @@ const BID_SELECT = {
   contact: { select: { id: true, firstName: true, lastName: true, title: true, phone: true, mobile: true, email: true, isActive: true, emailSuppressedAt: true } },
   purchasingContact: { select: { id: true, firstName: true, lastName: true, title: true, phone: true, mobile: true, email: true, isActive: true, emailSuppressedAt: true } },
   bidProject: { select: { name: true, timeZone: true, stage: true } },
-  submissions: { orderBy: { submittedAt: "asc" as const }, select: { submittedAt: true, amount: true, recipients: { select: { contact: { select: { id: true, firstName: true, lastName: true, title: true, phone: true, mobile: true, email: true, isActive: true, emailSuppressedAt: true } } } } } },
+  submissions: { orderBy: { submittedAt: "asc" as const }, select: { version: true, scopeIds: true, submittedAt: true, amount: true, recipients: { select: { contact: { select: { id: true, firstName: true, lastName: true, title: true, phone: true, mobile: true, email: true, isActive: true, emailSuppressedAt: true } } } } } },
   followUpActions: { select: { slotKey: true, kind: true, status: true } },
-  scopes: { select: { scope: { select: { label: true, sortOrder: true } } } },
+  scopes: { select: { scopeId: true, quotedAmount: true, scope: { select: { label: true, sortOrder: true } } } },
   lead: { select: { services: { select: { serviceCategory: { select: { name: true } } } } } },
 } satisfies Prisma.BidInvitationSelect;
 
@@ -84,8 +85,15 @@ function callContacts(b: BidRow): PersonRow[] {
   return out;
 }
 
+/** The price standing with the GC across every trade sent, as money; null before anything went out. */
+function priceOf(b: BidRow): string | null {
+  const n = latestAmount(b.submissions.map((s) => ({ ...s, amount: Number(s.amount) })), b.scopes.map((s) => ({ scopeId: s.scopeId, quotedAmount: s.quotedAmount === null ? null : Number(s.quotedAmount) })));
+  return n === null ? null : money(n);
+}
+
+/** The trades that price covers: never one KNU has not sent a number for. */
 const scopesOf = (b: BidRow) =>
-  b.scopes.length ? [...b.scopes].sort((x, y) => x.scope.sortOrder - y.scope.sortOrder).map((x) => x.scope.label) : b.lead.services.map((x) => x.serviceCategory.name);
+  b.scopes.length ? pricedScopes(b.submissions, b.scopes).sort((x, y) => x.scope.sortOrder - y.scope.sortOrder).map((x) => x.scope.label) : b.lead.services.map((x) => x.serviceCategory.name);
 
 export function factsFor(b: BidRow, s: Settings, holidays: Set<string>, now: Date): CadenceFacts {
   return {
@@ -111,9 +119,9 @@ export function factsFor(b: BidRow, s: Settings, holidays: Set<string>, now: Dat
 }
 
 function callDescription(b: BidRow, slot: PlannedSlot): string {
-  const last = b.submissions[b.submissions.length - 1];
+  const price = priceOf(b);
   const project = b.bidProject?.name ?? b.projectName;
-  const what = last ? `${scopesOf(b).join(", ") || "our scope"} on ${project}, ${money(Number(last.amount))} (${b.number})` : `${project} (${b.number})`;
+  const what = price ? `${scopesOf(b).join(", ") || "our scope"} on ${project}, ${price} (${b.number})` : `${project} (${b.number})`;
   const ask =
     slot.kind === "REVIEW"
       ? [
@@ -149,7 +157,7 @@ async function makeDraft(b: BidRow, slot: PlannedSlot, ownerId: string | null): 
     contactFirstName: to?.firstName ?? null,
     project: b.bidProject?.name ?? b.projectName,
     scopes: scopesOf(b).join(", ").toLowerCase() || "our",
-    amount: last ? money(Number(last.amount)) : null,
+    amount: priceOf(b),
     sentDate: last ? last.submittedAt.toLocaleDateString("en-US", { timeZone: tz, month: "short", day: "numeric", year: "numeric" }) : null,
     senderName: sender ? fullName(sender) : "KNU Construction",
     senderPhone: sender?.phone ?? null,
