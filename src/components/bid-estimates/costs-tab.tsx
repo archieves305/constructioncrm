@@ -87,7 +87,7 @@ export function CostsTab({ content, composed, quotes, onChange, disabled }: { co
   const table = (title: string, kind: Kind, rows: AnyRow[], cols: string[], cells: (r: AnyRow) => React.ReactNode[], add: string) => (
     <Card className="min-w-0">
       <CardHeader className="flex flex-row items-center justify-between gap-2"><CardTitle className="text-base">{title}</CardTitle><Button size="sm" variant="outline" disabled={disabled} onClick={() => addRow(kind)}><Plus className="mr-1 size-4" />{add}</Button></CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent className="relative overflow-x-auto">
         {rows.length === 0 ? <p className="text-sm text-muted-foreground">Nothing here yet. Rows appear as the takeoff is filled in.</p> : (
           <table className="w-full text-sm">
             <thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="py-1 pr-2 font-medium">Section</th><th className="pr-2 font-medium">Item</th>{cols.map((c) => <th key={c} className="px-2 text-right font-medium">{c}</th>)}<th className="px-2 font-medium">Source</th><th><span className="sr-only">Actions</span></th></tr></thead>

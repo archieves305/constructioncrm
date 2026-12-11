@@ -46,13 +46,13 @@ async function latestRevision(estimateId: string): Promise<Rev> {
 /** What a review needs from outside the estimate itself. */
 async function reviewFacts(estimateId: string, projectId: string): Promise<{ facts: ReviewFacts; activeDocumentIds: string[]; includedIds: string[] }> {
   const [docs, issues, bids] = await Promise.all([
-    prisma.bidDocument.findMany({ where: { bidProjectId: projectId, ...asksEveryEstimate }, orderBy: { createdAt: "asc" }, select: { id: true, label: true, answers: { where: { estimateId }, select: { answer: true } } } }),
+    prisma.bidDocument.findMany({ where: { bidProjectId: projectId, ...asksEveryEstimate }, orderBy: { createdAt: "asc" }, select: { id: true, label: true, kind: true, answers: { where: { estimateId }, select: { answer: true } } } }),
     prisma.bidEstimateIssue.findMany({ where: { estimateId, resolvedAt: null }, orderBy: { createdAt: "asc" }, select: { question: true, blocking: true } }),
     prisma.bidInvitation.findMany({ where: { bidProjectId: projectId, status: { not: "CLOSED" } }, select: { bidDueAt: true, prevailingWage: true } }),
   ]);
   const due = bids.map((b) => b.bidDueAt).filter((d): d is Date => d !== null).sort((a, b) => a.getTime() - b.getTime())[0];
   return {
-    facts: { today: todayKey(), bidDue: due ? dayKey(due) : null, documents: docs.map((d) => ({ id: d.id, label: d.label, answered: d.answers.length > 0 })), openQuestions: issues, invitationPrevailingWage: bids.some((b) => b.prevailingWage) },
+    facts: { today: todayKey(), bidDue: due ? dayKey(due) : null, documents: docs.map((d) => ({ id: d.id, label: d.label, answered: d.answers.length > 0, basis: d.kind !== "OTHER" && d.answers[0]?.answer === "INCLUDED" })), openQuestions: issues, invitationPrevailingWage: bids.some((b) => b.prevailingWage) },
     activeDocumentIds: docs.map((d) => d.id),
     includedIds: docs.filter((d) => d.answers[0]?.answer === "INCLUDED").map((d) => d.id),
   };

@@ -79,11 +79,11 @@ export function EstimateWorkspace({ estimate: e }: { estimate: Estimate }) {
         }
       />
       {behind && !save.isPending && <Callout tone="danger" title="Someone else saved this estimate">Your changes cannot be saved over theirs. Note what you changed, then discard to see the latest version.</Callout>}
-      {e.revision.reason && editable && <Callout tone="info">{e.revision.reason}</Callout>}
+      {e.revision.reason && editable && <Callout tone="info" title="Why this revision was started">{e.revision.reason}</Callout>}
       {waiting > 0 && <Callout tone="warning" title={`${waiting} ${waiting === 1 ? "document has" : "documents have"} not been checked against this price`}>Open the Documents tab and answer {waiting === 1 ? "it" : "each one"}. Nothing can go out until then.</Callout>}
       {editable && e.rates.newer && <Callout tone="info" title="Rates have changed since this was priced" action={<Button size="sm" variant="outline" disabled={dirty || rates.isPending} onClick={() => rates.mutate({ lockVersion: e.revision.lockVersion })}>Use the current rates</Button>}>This estimate still uses version {e.rates.version}.</Callout>}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <Tabs defaultValue="takeoff" className="min-w-0">
           <div className="overflow-x-auto"><TabsList><TabsTrigger value="takeoff">Takeoff</TabsTrigger><TabsTrigger value="costs">Costs</TabsTrigger><TabsTrigger value="job">Job</TabsTrigger><TabsTrigger value="proposal">Proposal</TabsTrigger><TabsTrigger value="documents">Documents{waiting > 0 ? ` (${waiting})` : ""}</TabsTrigger><TabsTrigger value="history">History</TabsTrigger></TabsList></div>
           <TabsContent value="takeoff" className="mt-4"><TakeoffTab takeoff={content.takeoff} composed={composed} rates={e.rates.data} disabled={!editable} onChange={(takeoff) => change({ takeoff })} /></TabsContent>

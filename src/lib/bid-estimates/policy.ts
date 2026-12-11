@@ -49,7 +49,7 @@ export type ReviewFacts = {
   today: DayKey;
   /** The earliest date a GC wants it. */
   bidDue: DayKey | null;
-  documents: { id: string; label: string; answered: boolean }[];
+  documents: { id: string; label: string; answered: boolean; /** The price is based on it, so the proposal must say so. */ basis?: boolean }[];
   openQuestions: { question: string; blocking: boolean }[];
   /** A GC's invitation says set wages. */
   invitationPrevailingWage: boolean;
@@ -98,6 +98,9 @@ export function reviewEstimate(content: EstimateContent, c: Composed, policy: Ap
   if (holes.length) block("placeholders", `The proposal still has blanks to fill: ${list(holes)}`);
   const leak = texts.map((t) => t.match(INTERNAL_WORDS)?.[0]).find(Boolean);
   if (leak) block("internal_words", `The proposal says "${leak}". Take out anything about our cost or margin`);
+  const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const unnamed = facts.documents.filter((d) => d.basis && !` ${squash(content.wording.documents)} `.includes(` ${squash(d.label)} `));
+  if (unnamed.length) block("basis", `The price includes ${list(unnamed.map((d) => d.label))}, but the proposal does not say so. Add ${unnamed.length === 1 ? "it" : "them"} under "Based on these documents"`);
   if (!content.wording.scope.length) block("scope", "The proposal has no scope of work");
   const paid = content.wording.payments.reduce((s, p) => s + p.percent, 0);
   if (Math.abs(paid - 100) > 0.001) block("payments", `The payment schedule adds up to ${paid}%, not 100%`);

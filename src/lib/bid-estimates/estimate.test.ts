@@ -91,6 +91,11 @@ describe("what stops an estimate", () => {
   it("an addendum nobody answered, a blank in the words, a schedule that is not 100%", () => {
     const c = make();
     expect(codes(review(c, { documents: [{ id: "d", label: "Addendum 2", answered: false }] }))).toEqual(["documents"]);
+    const basis = { documents: [{ id: "d", label: "Addendum #1", answered: true, basis: true }] };
+    const naming = (documents: string) => codes(review({ ...c, wording: { ...c.wording, documents } }, basis));
+    expect(naming("Permit set dated 11/1/2026")).toEqual(["basis"]);
+    expect(naming("Permit set; Addendum 10")).toEqual(["basis"]);
+    expect(naming("Permit set; addendum 1 dated 12/9/2026")).toEqual([]);
     expect(codes(review({ ...c, wording: { ...c.wording, intro: "Due [bid due date]" } }))).toEqual(["placeholders"]);
     expect(codes(review({ ...c, wording: { ...c.wording, payments: c.wording.payments.slice(1) } }))).toEqual(["payments"]);
     expect(codes(review({ ...c, wording: { ...c.wording, inclusions: ["Includes 18% markup"] } }))).toEqual(["internal_words"]);

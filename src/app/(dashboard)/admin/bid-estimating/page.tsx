@@ -109,7 +109,7 @@ function RatesForm({ settings: s }: { settings: Settings }) {
         </div>
         <div className="space-y-2 border-t pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-medium">Material prices</h3><Input className="h-8 w-56" placeholder="Find a material" value={find} onChange={(e) => setFind(e.target.value)} /></div>
-          <div className="max-h-[28rem] overflow-auto rounded-md border"><table className="w-full text-sm"><thead className="sticky top-0 bg-background"><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-2 font-medium">Material</th><th className="font-medium">Unit</th><th className="text-right font-medium">Price</th><th className="px-2 font-medium">From</th><th /></tr></thead><tbody>
+          <div className="relative max-h-[28rem] overflow-auto rounded-md border"><table className="w-full text-sm"><thead className="sticky top-0 bg-background"><tr className="border-b text-left text-xs text-muted-foreground"><th className="p-2 font-medium">Material</th><th className="font-medium">Unit</th><th className="text-right font-medium">Price</th><th className="px-2 font-medium">From</th><th /></tr></thead><tbody>
             {shown.map((p) => {
               const set = (patch: Partial<typeof p>) => setR({ ...r, prices: r.prices.map((x) => (x.key === p.key ? { ...x, ...patch } : x)) });
               const added = !s.rates.data.prices.some((x) => x.key === p.key);
