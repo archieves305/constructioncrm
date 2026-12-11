@@ -13,7 +13,7 @@ import { leadAccessWhere } from "@/lib/access/records";
  */
 export async function guardProject(viewer: { id: string; role: RoleName }, projectId: string): Promise<NextResponse | null> {
   const scoped = leadAccessWhere(viewer);
-  const where = Object.keys(scoped).length ? { id: projectId, OR: [{ ownerUserId: viewer.id }, { opportunities: { some: { lead: scoped } } }] } : { id: projectId };
+  const where = Object.keys(scoped).length ? { id: projectId, OR: [{ ownerUserId: viewer.id }, { estimates: { some: { ownerUserId: viewer.id } } }, { opportunities: { some: { lead: scoped } } }] } : { id: projectId };
   const hit = await prisma.bidProject.findFirst({ where, select: { id: true } });
   return hit ? null : NextResponse.json({ error: "Project not found" }, { status: 404 });
 }

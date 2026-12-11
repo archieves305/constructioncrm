@@ -24,9 +24,9 @@ describe("jobsInvolvingUserWhere", () => {
 });
 
 describe("leadsInvolvingUserWhere", () => {
-  it("is assigned-to-me or the customer of a job I am on", () => {
+  it("is assigned to me, the customer of a job I am on, or a bid I run", () => {
     expect(leadsInvolvingUserWhere("u1")).toEqual({
-      OR: [{ assignedUserId: "u1" }, { jobs: { some: jobsInvolvingUserWhere("u1") } }],
+      OR: [{ assignedUserId: "u1" }, { jobs: { some: jobsInvolvingUserWhere("u1") } }, { bidInvitation: { OR: [{ pmUserId: "u1" }, { estimatorUserId: "u1" }, { bidProject: { OR: [{ ownerUserId: "u1" }, { estimates: { some: { ownerUserId: "u1" } } }] } }] } }],
     });
   });
 });

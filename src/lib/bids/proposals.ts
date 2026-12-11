@@ -167,7 +167,7 @@ export async function versionVisible(viewer: Viewer, versionId: string): Promise
   const scoped = leadAccessWhere(viewer);
   const own = Object.keys(scoped).length > 0;
   const hit = await prisma.bidProposalVersion.findFirst({
-    where: { id: versionId, ...(own ? { OR: [{ createdByUserId: viewer.id }, { proposal: { bidProject: { OR: [{ ownerUserId: viewer.id }, { opportunities: { some: { lead: scoped } } }] } } }] } : {}) },
+    where: { id: versionId, ...(own ? { OR: [{ createdByUserId: viewer.id }, { proposal: { bidProject: { OR: [{ ownerUserId: viewer.id }, { estimates: { some: { ownerUserId: viewer.id } } }, { opportunities: { some: { lead: scoped } } }] } } }] } : {}) },
     select: { id: true },
   });
   return Boolean(hit);
@@ -302,7 +302,7 @@ export async function confirmVersion(id: string, input: ConfirmProposalInput, vi
   if ("id" in input.project) {
     projectId = input.project.id;
     const scoped = leadAccessWhere(viewer);
-    const ok = await prisma.bidProject.findFirst({ where: { id: projectId, ...(Object.keys(scoped).length ? { OR: [{ ownerUserId: viewer.id }, { opportunities: { some: { lead: scoped } } }] } : {}) }, select: { id: true, stage: true } });
+    const ok = await prisma.bidProject.findFirst({ where: { id: projectId, ...(Object.keys(scoped).length ? { OR: [{ ownerUserId: viewer.id }, { estimates: { some: { ownerUserId: viewer.id } } }, { opportunities: { some: { lead: scoped } } }] } : {}) }, select: { id: true, stage: true } });
     if (!ok) throw new PartnerError(404, "Project not found");
     if (v.proposal.bidProjectId && v.proposal.bidProjectId !== projectId) throw new PartnerError(409, "This proposal was uploaded on another project");
   } else {

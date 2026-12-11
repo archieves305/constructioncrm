@@ -354,7 +354,7 @@ export async function listProjects(params: ProjectListParams, viewer: Viewer) {
   if (params.county) and.push({ county: { equals: params.county, mode: "insensitive" } });
   // An own-only role sees projects it owns or where it can open a GC.
   const scoped = leadAccessWhere(viewer);
-  if (Object.keys(scoped).length) and.push({ OR: [{ ownerUserId: viewer.id }, { opportunities: { some: { lead: scoped } } }] });
+  if (Object.keys(scoped).length) and.push({ OR: [{ ownerUserId: viewer.id }, { estimates: { some: { ownerUserId: viewer.id } } }, { opportunities: { some: { lead: scoped } } }] });
   const where: Prisma.BidProjectWhereInput = { AND: and };
   const [rows, total] = await Promise.all([
     prisma.bidProject.findMany({

@@ -6,7 +6,9 @@ import { KNU_LETTERHEAD, type ProposalDoc } from "@/lib/bid-estimates/proposal-d
 const ACCENT = "#1f3a5f";
 const RULE = "#cbd5e1";
 const s = StyleSheet.create({
-  page: { paddingTop: 36, paddingBottom: 54, paddingHorizontal: 46, fontSize: 9.5, lineHeight: 1.35, fontFamily: "Helvetica", color: "#111827" },
+  page: { paddingTop: 36, paddingBottom: 54, paddingHorizontal: 46, fontSize: 9.5, fontFamily: "Helvetica", color: "#111827" },
+  // Not on the page: a page-wide lineHeight makes react-pdf drop the fixed footer.
+  body: { fontSize: 9.5, lineHeight: 1.35 },
   company: { fontSize: 17, lineHeight: 1.2, fontFamily: "Helvetica-Bold", color: ACCENT, textAlign: "center" },
   center: { textAlign: "center" },
   small: { fontSize: 8, lineHeight: 1.35, color: "#475569" },
@@ -14,6 +16,7 @@ const s = StyleSheet.create({
   title: { fontSize: 14, lineHeight: 1.3, fontFamily: "Helvetica-Bold", textAlign: "center", marginBottom: 6 },
   grid: { flexDirection: "row", marginBottom: 8 },
   cell: { flex: 1, borderWidth: 1, borderColor: RULE, padding: 6 },
+  box: { borderWidth: 1, borderColor: RULE, padding: 6, marginBottom: 8 },
   h: { fontSize: 10.5, lineHeight: 1.3, fontFamily: "Helvetica-Bold", color: ACCENT, marginTop: 9, marginBottom: 3 },
   bold: { fontFamily: "Helvetica-Bold" },
   p: { marginBottom: 3 },
@@ -27,7 +30,7 @@ const s = StyleSheet.create({
   signRow: { flexDirection: "row", marginTop: 8 },
   sign: { flex: 1, marginRight: 18 },
   line: { borderBottomWidth: 0.8, borderBottomColor: "#334155", height: 20, marginBottom: 2 },
-  footer: { position: "absolute", bottom: 24, left: 46, right: 46, fontSize: 7.5, color: "#64748b", flexDirection: "row", justifyContent: "space-between" },
+  footer: { position: "absolute", bottom: 24, left: 46, right: 46, textAlign: "center", fontSize: 7.5, color: "#64748b" },
 });
 
 const H = ({ children }: { children: string }) => <Text style={s.h} minPresenceAhead={34}>{children}</Text>;
@@ -38,6 +41,7 @@ export function BidProposalDocument({ d }: { d: ProposalDoc }) {
   return (
     <Document title={`Bid proposal ${d.number}`} author={KNU_LETTERHEAD.company}>
       <Page size="LETTER" style={s.page}>
+        <View style={s.body}>
         <Text style={s.company}>{KNU_LETTERHEAD.company}</Text>
         <Text style={[s.center, s.bold]}>{d.tagline}</Text>
         <Text style={[s.center, s.small]}>{KNU_LETTERHEAD.licenses}</Text>
@@ -48,7 +52,7 @@ export function BidProposalDocument({ d }: { d: ProposalDoc }) {
           <View style={[s.cell, { marginRight: 6 }]}><Text style={s.bold}>To</Text>{d.to.map((t, i) => <Text key={i}>{t}</Text>)}</View>
           <View style={s.cell}><Text style={s.bold}>Proposal {d.number}</Text><Text>{d.date}</Text><Text>{d.validity}</Text><Text>{d.trade}</Text></View>
         </View>
-        <View style={[s.cell, { flex: 0, marginBottom: 8 }]}><Text style={s.bold}>Project</Text>{d.project.map((t, i) => <Text key={i}>{t}</Text>)}</View>
+        <View style={s.box}><Text style={s.bold}>Project</Text>{d.project.map((t, i) => <Text key={i}>{t}</Text>)}</View>
         <Text style={s.p}>{d.greeting}</Text>
         <Text style={s.p}>{d.intro}</Text>
 
@@ -78,7 +82,8 @@ export function BidProposalDocument({ d }: { d: ProposalDoc }) {
             <View style={[s.sign, { marginRight: 0 }]}><View style={s.line} /><Text style={s.small}>{KNU_LETTERHEAD.company}: signature, name, title, date</Text></View>
           </View>
         </View>
-        <View style={s.footer} fixed><Text>{KNU_LETTERHEAD.company} · Proposal {d.number}</Text><Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} /></View>
+        </View>
+        <Text style={s.footer} fixed render={({ pageNumber, totalPages }) => `${KNU_LETTERHEAD.company} · Proposal ${d.number} · Page ${pageNumber} of ${totalPages}`} />
       </Page>
     </Document>
   );

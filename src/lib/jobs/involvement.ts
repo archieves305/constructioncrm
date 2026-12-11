@@ -34,5 +34,12 @@ export function jobsInvolvingUserWhere(userId: string): Prisma.JobWhereInput {
 
 /** Assigned to me, or the customer of a job I have a role on. */
 export function leadsInvolvingUserWhere(userId: string): Prisma.LeadWhereInput {
-  return { OR: [{ assignedUserId: userId }, { jobs: { some: jobsInvolvingUserWhere(userId) } }] };
+  return {
+    OR: [
+      { assignedUserId: userId },
+      { jobs: { some: jobsInvolvingUserWhere(userId) } },
+      // A GC bid belongs to the people running it: its PM and estimator, and whoever owns the project or prices it for every GC.
+      { bidInvitation: { OR: [{ pmUserId: userId }, { estimatorUserId: userId }, { bidProject: { OR: [{ ownerUserId: userId }, { estimates: { some: { ownerUserId: userId } } }] } }] } },
+    ],
+  };
 }
