@@ -6,7 +6,7 @@ import { estimatingWrite } from "@/lib/bid-estimates/route";
 import { settingsVersionSchema } from "@/lib/bid-estimates/validation";
 
 /** Crew rates, prices, margins and release limits. Read: ADMIN and MANAGER, and the approver. */
-export async function GET(_request: NextRequest) {
+export async function GET() {
   const session = await getSession();
   if (!session?.user) return unauthorized();
   const [rates, policy] = await Promise.all([currentRates(), currentPolicy()]);

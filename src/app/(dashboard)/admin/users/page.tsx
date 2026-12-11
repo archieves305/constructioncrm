@@ -55,6 +55,7 @@ type UserRow = {
   canViewPayrollReports: boolean;
   canEnterJobCosts: boolean;
   canViewRestrictedDocuments: boolean;
+  canEstimateBids: boolean;
   phone: string | null;
 };
 
@@ -84,6 +85,11 @@ const GRANT_OPTIONS = [
     key: "canViewRestrictedDocuments" as const,
     label: "Open restricted vault documents",
     description: "Financial statements, banking letters and tax forms in the Business Development vault. Admins always can; a Manager or Accounting person needs this (every read is logged)",
+  },
+  {
+    key: "canEstimateBids" as const,
+    label: "Price drywall and plumbing bids",
+    description: "Build and price estimates on the PlanHub projects they are assigned to, and see our cost and margin there. Sending a price out still follows the limits under Bid Estimating",
   },
 ];
 

@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { BID_OUTCOME_LABEL, BID_STATUS_LABEL } from "@/lib/partners/bid-state";
 import { useBidOptions } from "@/components/partners/use-partners";
+import { EstimatesCard } from "@/components/bid-estimates/estimates-card";
 import { Pill } from "@/components/bids/pill";
 import { PLANHUB_STAGE_LABEL } from "@/lib/bids/planhub/parse";
 import { AddGcDialog, AwardDialog, ConfirmAwardDialog, ProjectStageDialog, ScopeDecisionDialog } from "@/components/bids/project-dialogs";
@@ -85,7 +86,8 @@ function Project({ project: p }: { project: ProjectDetail }) {
         </Card>
 
         <div className="min-w-0 space-y-3 lg:col-span-2">
-          <Proposals project={p} />
+          <EstimatesCard projectId={p.id} />
+          <div id="proposals"><Proposals project={p} /></div>
           <h2 className="text-sm font-semibold">GCs bidding this project ({p.opportunities.length}{p.hiddenOpportunities ? ` · ${p.hiddenOpportunities} not yours` : ""})</h2>
           {p.opportunities.length === 0 ? (
             <EmptyState icon={FolderKanban} title="No GC yet" description="Add each general contractor you are pricing this job for." action={can.canManage ? <Button variant="brand" onClick={() => setAddingGc(true)}><Plus className="mr-1.5 size-4" />Add a GC</Button> : undefined} />

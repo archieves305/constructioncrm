@@ -1,6 +1,6 @@
 import type { ElementType } from "react";
 import type { RoleName } from "@/generated/prisma/client";
-import { BarChart3, BellRing, Briefcase, Building2, FolderKanban, Calendar, CheckSquare, ClipboardCheck, ClipboardList, DollarSign, FileSignature, FolderLock, Gauge, Gavel, Hammer, Handshake, HardHat, Inbox, Landmark, LayoutDashboard, ListChecks, MapPin, MessageSquare, Repeat, Route, Ruler, Scale, ScanSearch, Settings, Shield, Smartphone, Sparkles, Store, UserCheck, Users, UsersRound, Zap } from "lucide-react";
+import { BarChart3, BellRing, Briefcase, Building2, Calculator, FolderKanban, Calendar, CheckSquare, ClipboardCheck, ClipboardList, DollarSign, FileSignature, FolderLock, Gauge, Gavel, Hammer, Handshake, HardHat, Inbox, Landmark, LayoutDashboard, ListChecks, MapPin, MessageSquare, Repeat, Route, Ruler, Scale, ScanSearch, Settings, Shield, Smartphone, Sparkles, Store, UserCheck, Users, UsersRound, Zap } from "lucide-react";
 import { PARTNER_MANAGE_ROLES, PARTNER_VIEW_ROLES } from "@/lib/partners/access";
 import { canWriteLeads } from "@/lib/access/roles";
 
@@ -139,6 +139,7 @@ export const navSections: NavSection[] = [
       { href: "/admin/nurture", label: "Customer Nurture", icon: Repeat, hint: "Automatic check-in emails to open leads that have gone quiet" },
       { href: "/admin/notifications", label: "Notification Digests", icon: BellRing, hint: "When staff get email: the four daily digests, what goes out right away, and the delivery log" },
       { href: "/admin/workflow-role-defaults", label: "Workflow Role Defaults", icon: UserCheck, hint: "Who a workflow step is assigned to when the job has nobody in that role" },
+      { href: "/admin/bid-estimating", label: "Bid Estimating", icon: Calculator, hint: "Crew rates, material prices and margins for drywall and plumbing bids, and who may send a price out" },
       { href: "/admin/partners", label: "Business Development", icon: Handshake, hint: "Follow-up timing for GC accounts, who gets the tasks by default, and the markets list" },
       { href: "/admin/canvassing-settings", label: "Knock Scoring", icon: Gauge, heading: "Canvassing", hint: "How promising a canvassed door looks, from its history and neighbourhood" },
       { href: "/admin/job-cost-reconciliation", label: "Cost Reconciliation", icon: Scale, heading: "Finance", hint: "Matches card postings from cc-allocator against job expenses" },

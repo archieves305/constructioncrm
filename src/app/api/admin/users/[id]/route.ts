@@ -33,6 +33,7 @@ const updateUserSchema = z
     canViewPayrollReports: z.boolean().optional(),
     canEnterJobCosts: z.boolean().optional(),
     canViewRestrictedDocuments: z.boolean().optional(),
+    canEstimateBids: z.boolean().optional(),
     // A work number crews can call (the PM on a crew phone). Empty clears it.
     phone: z.string().trim().max(30).regex(/^[0-9+()\-. ]*$/, "Use digits, spaces and + ( ) - . only").nullable().optional(),
   })
@@ -105,6 +106,7 @@ export async function PATCH(
     "canViewPayrollReports",
     "canEnterJobCosts",
     "canViewRestrictedDocuments",
+    "canEstimateBids",
   ] as const;
   const grantChanges: Record<string, boolean> = {};
   for (const key of GRANT_KEYS) {
@@ -128,6 +130,7 @@ export async function PATCH(
             canViewPayrollReports: true,
             canEnterJobCosts: true,
             canViewRestrictedDocuments: true,
+            canEstimateBids: true,
           },
         })
       : null;
