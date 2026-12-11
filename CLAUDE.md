@@ -615,6 +615,27 @@ The SSO cutover is **done and verified**; jgarcia's role is **decided**.
 
 ## 4. Session Log (latest — full history in [session-history.md](docs/project-memory/session-history.md))
 
+### 2026-12-10 — PlanHub estimating Phase 1: drywall + plumbing priced in the CRM (built + dev-QA'd on `bid-estimating-p1`, not deployed)
+
+Plan approved in chat the same day; rulings in the memory file `planhub-estimating-plan`. No AI in this phase.
+- Migration `20261211120000_bid_estimating` (additive): estimates per project + trade + package, revisions (one open per
+  estimate, content hash), approvals, questions, documents and each estimate's answer to them, versioned rates and
+  limits, `users.can_estimate_bids`. New dependency `docx`.
+- Pure `src/lib/bid-estimates/engine/*` ports the `planhub-bid` skill at `83b452c`: $108,000 drywall and $61,500 plumbing
+  match. One intended difference: the 3-5/8" track price. `policy.ts` holds what stops a price and who releases it.
+- Services `service.ts`, `documents.ts`, `issue.ts` (PDF + Word), `release.ts`; screens `/planhub/estimates/[id]`, a card on
+  the project, Admin → Bid Estimating, the "Price drywall and plumbing bids" grant in Admin → Users.
+- An addendum must be answered on every estimate, and one that is in the price must be named in the proposal.
+- `leadsInvolvingUserWhere` now admits a bid's PM and estimator, the project's owner and an estimate's owner.
+- Found: react-pdf drops a fixed `render` footer when the PAGE style sets `lineHeight` (put it on a body View).
+  `contract-shared.tsx`, `estimate.tsx` and `generic-estimate.tsx` set it on the page, so check their footers.
+- Gate: typecheck clean, lint 5/21, 2465 tests, build clean. API 50/50; headless Chromium at 1440 / 400 px clean.
+  Dev DB restored.
+- **Not done:** no control to hand an estimate to another person (the route exists); files over 25 MB are recorded by
+  location. Rates, GC-specific price and an expired quote were tested in code, not through the live app.
+- **Deploy carries the migration.** Straight after: Admin → Bid Estimating → set Richard as approver (until then any
+  ADMIN can set it), then give the PM the grant.
+
 ### 2026-12-10 — Bid totals count every trade sent (deployed `4c1d730`)
 
 `latestAmount(submissions, scopes)` in `lib/partners/bid-state.ts` now adds the latest price of each trade (a revision
@@ -4226,6 +4247,10 @@ Notification Digests).
   partner pages (scorecard, analytics) is for `canViewPartnerMoney` roles and
   counts jobs active in the window. An account's `lastContactAt` only moves
   forward (`advanceLastContact`).
+- **A drywall or plumbing price leaves the CRM only from an approved revision** (`lib/bid-estimates`): content is
+  immutable once approved and carries a hash; every total is recomputed on the server; a proposal file is written only
+  after `requireReleasable`. A price sent without approval is still recorded, marked, and raised to the approver. Cost
+  and margin never appear in a proposal (`INTERNAL_WORDS`). Rates and limits change only as a new version.
 - **A bid's follow-ups come from the cadence, never from a person's memory**
   (`lib/bids/cadence.ts`, pure): one BidFollowUpAction per slot key (unique), so
   a run raises each slot once; only the latest overdue touch is raised. A
