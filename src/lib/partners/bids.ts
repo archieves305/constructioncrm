@@ -116,7 +116,7 @@ export const BID_SELECT = {
   },
   submissions: {
     orderBy: { version: "desc" as const },
-    select: { id: true, version: true, kind: true, amount: true, estimateId: true, roofEstimateId: true, snapshotTotalPrice: true, snapshotSubtotalCost: true, scopeIds: true, submittedAt: true, method: true, alternates: true, clarifications: true, exclusions: true, fileId: true, createdAt: true, submittedBy: PERSON, recipientContact: { select: { id: true, firstName: true, lastName: true } } },
+    select: { id: true, version: true, kind: true, amount: true, estimateId: true, roofEstimateId: true, snapshotTotalPrice: true, snapshotSubtotalCost: true, proposalVersionId: true, releaseStatus: true, scopeIds: true, submittedAt: true, method: true, alternates: true, clarifications: true, exclusions: true, fileId: true, createdAt: true, submittedBy: PERSON, recipientContact: { select: { id: true, firstName: true, lastName: true } } },
   },
 } satisfies Prisma.BidInvitationSelect;
 
@@ -132,7 +132,8 @@ export function presentBid(b: BidRow) {
     awardedAmount: num(b.awardedAmount),
     scopes: b.scopes.map((sc) => ({ ...sc, quotedAmount: num(sc.quotedAmount) })),
     lead: { ...b.lead, estimatedJobValue: num(b.lead.estimatedJobValue), jobs: b.lead.jobs.map((j) => ({ ...j, contractAmount: Number(j.contractAmount) })), trades: b.lead.services.map((s) => s.serviceCategory) },
-    submissions: b.submissions.map((s) => ({ ...s, amount: Number(s.amount), snapshotTotalPrice: num(s.snapshotTotalPrice), snapshotSubtotalCost: num(s.snapshotSubtotalCost) })),
+    submissions: b.submissions.map((s) => ({ ...s, amount: Number(s.amount), snapshotTotalPrice: num(s.snapshotTotalPrice), // a bid estimate's cost is shown only on the estimate itself, to the people who may price bids
+      snapshotSubtotalCost: s.proposalVersionId ? null : num(s.snapshotSubtotalCost) })),
     latestAmount: latestAmount(b.submissions.map((s) => ({ version: s.version, amount: Number(s.amount), scopeIds: s.scopeIds })), b.scopes.map((x) => ({ scopeId: x.scope.id, quotedAmount: num(x.quotedAmount) }))),
     statusLabel: BID_STATUS_LABEL[b.status],
   };

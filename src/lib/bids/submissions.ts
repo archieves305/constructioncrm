@@ -42,13 +42,13 @@ export async function recordSubmissions(projectId: string, input: { versionId: s
   for (const { e, b } of planned) {
     if (e.recipientContactIds.some((c) => people.find((p) => p.id === c)?.organizationId !== b.organizationId)) throw new PartnerError(400, `${b.number}: someone picked is not at this GC`);
   }
-  const out: { bidId: string; number: string; amount: number; introCall: IntroCallResult; alreadyRecorded: boolean }[] = [];
+  const out: { bidId: string; number: string; amount: number; introCall: IntroCallResult; alreadyRecorded: boolean; notApproved: string | null }[] = [];
   for (const { e, b, scopeIds, amount } of planned) {
     // The same version at the same price, day and way is the same send — a retry after a part-finished run, or a second tab.
     const sentAt = e.submittedAt && /^\d{4}-\d{2}-\d{2}$/.test(e.submittedAt) ? new Date(`${e.submittedAt}T12:00:00.000Z`) : null;
     const same = sentAt ? await prisma.bidSubmission.findFirst({ where: { bidInvitationId: b.id, proposalVersionId: v.id, amount, method: e.method, submittedAt: sentAt }, select: { recipients: { select: { contactId: true } } } }) : null;
     if (same && e.recipientContactIds.every((c) => same.recipients.some((r) => r.contactId === c))) {
-      out.push({ bidId: b.id, number: b.number, amount, introCall: { raised: false, assigneeName: null, dueLabel: null }, alreadyRecorded: true });
+      out.push({ bidId: b.id, number: b.number, amount, introCall: { raised: false, assigneeName: null, dueLabel: null }, alreadyRecorded: true, notApproved: null });
       continue;
     }
     const made = await addSubmission(e.bidId, { amount, method: e.method, submittedAt: e.submittedAt, recipientContactIds: e.recipientContactIds, proposalVersionId: v.id, evidenceFileId: e.evidenceFileId ?? null, confirmedVia: "manual", exclusions: v.exclusions, alternates: v.alternates, clarifications: v.clarifications }, viewer.id);
@@ -58,7 +58,7 @@ export async function recordSubmissions(projectId: string, input: { versionId: s
       const q = quoted.get(s.scopeId);
       if (q !== undefined && q !== null) await prisma.bidOpportunityScope.update({ where: { id: s.id }, data: { quotedAmount: q } });
     }
-    out.push({ bidId: b.id, number: b.number, amount, introCall: made.introCall, alreadyRecorded: false });
+    out.push({ bidId: b.id, number: b.number, amount, introCall: made.introCall, alreadyRecorded: false, notApproved: made.notApproved });
   }
   return { submitted: out };
 }

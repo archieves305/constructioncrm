@@ -69,6 +69,9 @@ export function partnerFollowUpsWhere(ctx: AttentionContext): Prisma.TaskWhereIn
 }
 
 /** Open bid follow-up tasks (the cadence's `bidfu:` slots) due by the end of today. */
+/** One approver decides for the whole company, so Mine and All agree. */
+export const bidApprovalsWhere = (): Prisma.BidEstimateRevisionWhereInput => ({ status: "IN_APPROVAL" });
+
 export function bidFollowUpsDueWhere(ctx: AttentionContext): Prisma.TaskWhereInput {
   return {
     AND: [
@@ -330,6 +333,7 @@ const COUNTERS: Record<AttentionKey, (ctx: AttentionContext) => Promise<number>>
   "deposits-missing": (ctx) => prisma.job.count({ where: depositsMissingWhere(ctx) }),
   "quiet-jobs": (ctx) => prisma.job.count({ where: quietJobsWhere(ctx) }),
   "partner-follow-ups": (ctx) => prisma.task.count({ where: partnerFollowUpsWhere(ctx) }),
+  "bid-approvals": () => prisma.bidEstimateRevision.count({ where: bidApprovalsWhere() }),
   "bid-follow-ups-due": (ctx) => prisma.task.count({ where: bidFollowUpsDueWhere(ctx) }),
   "qualifications-expiring": (ctx) => prisma.qualification.count({ where: qualificationsExpiringWhere(ctx) }),
   // Company-wide, so Mine and All agree: the vault belongs to no one account.
@@ -654,6 +658,13 @@ const LISTERS: Record<Exclude<AttentionKey, "overdue-tasks">, (ctx: AttentionCon
     (await overBudgetJobs(ctx)).slice(0, take).map(({ row, over }) =>
       item(row.jobId, { primary: row.address || row.title, secondary: row.title, code: row.jobNumber, placeholder: false }, `${money(row.summary.committed)} committed against ${money(row.summary.estimatedCost)} expected — ${money(over)} over`, null, `/jobs/${row.jobId}?tab=money&sub=budget`),
     ),
+  "bid-approvals": async () => {
+    const rows = await prisma.bidEstimateRevision.findMany({ where: bidApprovalsWhere(), orderBy: { updatedAt: "asc" }, take, select: { id: true, number: true, updatedAt: true, estimate: { select: { id: true, code: true, scope: { select: { label: true } }, owner: { select: { firstName: true, lastName: true } }, bidProject: { select: { name: true, opportunities: { where: { status: { not: "CLOSED" }, bidDueAt: { not: null } }, orderBy: { bidDueAt: "asc" }, take: 1, select: { bidDueAt: true } } } } } } } });
+    return rows.map((r) => {
+      const due = r.estimate.bidProject.opportunities[0]?.bidDueAt ?? null;
+      return item(r.id, { primary: `${r.estimate.scope.label} · ${r.estimate.bidProject.name}`, secondary: `asked by ${r.estimate.owner.firstName} ${r.estimate.owner.lastName}`, code: `${r.estimate.code} R${r.number}`, placeholder: false }, due ? `bid due ${day(due)}` : `waiting since ${day(r.updatedAt)}`, due ?? r.updatedAt, `/planhub/estimates/${r.estimate.id}`);
+    });
+  },
   "bid-follow-ups-due": async (ctx) => {
     const rows = await prisma.task.findMany({
       where: bidFollowUpsDueWhere(ctx),

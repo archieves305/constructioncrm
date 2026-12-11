@@ -6,6 +6,7 @@ import { PartnerError } from "./errors";
 import { advanceLastContact } from "./interactions";
 import { onBidSubmitted, type IntroCallResult } from "@/lib/bids/events";
 import { scopesPriced } from "@/lib/bids/proposal-plan";
+import { flagUnreleased, releaseStatusFor } from "@/lib/bid-estimates/release";
 import { logger } from "@/lib/logger";
 
 /**
@@ -39,7 +40,7 @@ export type SubmissionInput = {
 const clean = (v: string | null | undefined) => v?.trim() || null;
 
 export async function addSubmission(bidId: string, input: SubmissionInput, actorUserId: string) {
-  const bid = await prisma.bidInvitation.findUnique({ where: { id: bidId }, select: { id: true, leadId: true, organizationId: true, bidProjectId: true, status: true, number: true, scopes: { select: { scopeId: true } }, submissions: { select: { version: true, scopeIds: true }, orderBy: { version: "desc" } } } });
+  const bid = await prisma.bidInvitation.findUnique({ where: { id: bidId }, select: { id: true, leadId: true, organizationId: true, bidProjectId: true, status: true, number: true, projectName: true, organization: { select: { name: true } }, scopes: { select: { scopeId: true } }, submissions: { select: { version: true, scopeIds: true }, orderBy: { version: "desc" } } } });
   if (!bid) throw new PartnerError(404, "Bid not found");
   if (bid.status === "CLOSED") throw new PartnerError(409, "The bid is closed; reopen it to record another submission");
   if (input.estimateId && input.roofEstimateId) throw new PartnerError(400, "A submission links one estimate, not two");
@@ -85,6 +86,8 @@ export async function addSubmission(bidId: string, input: SubmissionInput, actor
   const version = (bid.submissions[0]?.version ?? 0) + 1;
   const submittedAt = input.submittedAt ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(input.submittedAt) ? `${input.submittedAt}T12:00:00.000Z` : input.submittedAt) : new Date();
   if (Number.isNaN(submittedAt.getTime())) throw new PartnerError(400, "submittedAt: not a date");
+  const release = bid.bidProjectId ? await releaseStatusFor({ scopeIds, proposalVersionId: input.proposalVersionId ?? null, actorUserId }) : null;
+  if (release?.cost != null) snapshot = { snapshotTotalPrice: input.amount, snapshotSubtotalCost: release.cost };
   const created = await prisma.$transaction(async (tx) => {
     const s = await tx.bidSubmission.create({
       data: {
@@ -95,6 +98,7 @@ export async function addSubmission(bidId: string, input: SubmissionInput, actor
         estimateId: input.estimateId ?? null,
         roofEstimateId: input.roofEstimateId ?? null,
         ...snapshot,
+        releaseStatus: release?.status ?? null,
         scopeIds,
         submittedAt,
         method: input.method ?? "PLATFORM",
@@ -120,6 +124,7 @@ export async function addSubmission(bidId: string, input: SubmissionInput, actor
     await advanceLastContact(tx, bid.organizationId, submittedAt);
     return s;
   });
+  if (release?.status === "NOT_APPROVED" && release.approverUserId) await flagUnreleased({ submissionId: created.id, leadId: bid.leadId, number: bid.number, gc: bid.organization.name, project: bid.projectName, amount: input.amount, why: release.why ?? "it was not approved", approverUserId: release.approverUserId, actorUserId });
   // The first submission to this GC raises the PM's call; a failure here never undoes the record.
   let introCall: IntroCallResult = { raised: false, assigneeName: null, dueLabel: null };
   if (version === 1) {
@@ -129,8 +134,8 @@ export async function addSubmission(bidId: string, input: SubmissionInput, actor
       logger.error("bid intro call not raised", { bidId, submissionId: created.id, err: err instanceof Error ? err.message : String(err) });
     }
   }
-  await recordAudit({ actorUserId, entityType: "BidSubmission", entityId: created.id, action: version === 1 ? "bid_submitted" : "bid_revised", after: { bidId, version, amount: input.amount, scopeIds, estimateId: input.estimateId ?? null, roofEstimateId: input.roofEstimateId ?? null, method: input.method ?? "PLATFORM", proposalVersionId: input.proposalVersionId ?? null, recipients, evidenceFileId: input.evidenceFileId ?? null } });
-  return { ...presentBid(await prisma.bidInvitation.findUniqueOrThrow({ where: { id: bidId }, select: BID_SELECT })), introCall };
+  await recordAudit({ actorUserId, entityType: "BidSubmission", entityId: created.id, action: version === 1 ? "bid_submitted" : "bid_revised", after: { bidId, version, amount: input.amount, scopeIds, estimateId: input.estimateId ?? null, roofEstimateId: input.roofEstimateId ?? null, method: input.method ?? "PLATFORM", proposalVersionId: input.proposalVersionId ?? null, recipients, evidenceFileId: input.evidenceFileId ?? null, releaseStatus: release?.status ?? null } });
+  return { ...presentBid(await prisma.bidInvitation.findUniqueOrThrow({ where: { id: bidId }, select: BID_SELECT })), introCall, notApproved: release?.status === "NOT_APPROVED" ? release.why : null };
 }
 
 /** Only a manager, only within a day of recording it — a submission is a record. */

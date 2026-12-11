@@ -34,6 +34,7 @@ export const ATTENTION_KEYS = [
   "qualifications-expiring",
   "company-docs-expiring",
   "bids-due",
+  "bid-approvals",
   "bid-follow-ups-due",
   "bids-awaiting-decision",
   "leads-uncontacted",
@@ -219,6 +220,13 @@ export const ATTENTION_ROWS: readonly AttentionRowDef[] = [
     description: `Open bid packages due within ${BIDS_DUE_DAYS} days, or past due, that have not been submitted.`,
     tone: "danger",
     roles: PRODUCTION,
+  },
+  {
+    key: "bid-approvals",
+    label: "Bids waiting for approval",
+    description: "Drywall and plumbing estimates sent for approval. The proposal cannot go out until the approver decides.",
+    tone: "danger",
+    roles: ADMIN_MANAGER,
   },
   {
     key: "bid-follow-ups-due",
