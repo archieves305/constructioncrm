@@ -4,6 +4,7 @@ import { getSession, unauthorized } from "@/lib/auth/helpers";
 import { guardJobMoney } from "@/lib/access/records";
 import { renderInvoicePdf, type ApplicationPdfData } from "@/lib/pdf/invoice";
 import { getBillingSummary } from "@/lib/services/progress-billing";
+import { loadLumpSumStatement } from "@/lib/billing/lump-sum-statement-load";
 
 export async function GET(
   _request: NextRequest,
@@ -64,8 +65,18 @@ export async function GET(
     }
   }
 
+  // A lump-sum balance invoice lists the payments received before it was raised.
+  const statement =
+    invoice.applicationNumber == null && !invoice.changeOrder
+      ? await loadLumpSumStatement(invoice.jobId, {
+          before: invoice.createdAt,
+          excludeInvoiceId: invoice.id,
+        })
+      : null;
+
   const pdf = await renderInvoicePdf({
     application,
+    statement,
     invoiceNumber: invoice.invoiceNumber,
     issueDate: invoice.issueDate,
     dueDate: invoice.dueDate,

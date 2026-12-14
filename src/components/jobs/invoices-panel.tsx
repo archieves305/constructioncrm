@@ -44,6 +44,7 @@ import { computeApplication, type ComputedApplication } from "@/lib/billing/g702
 import { useConfirm } from "@/components/shared/confirm-provider";
 import { Field } from "@/components/ui/field";
 import { StatusBadge } from "@/components/shared/status-badge";
+import type { LumpSumStatement } from "@/lib/billing/lump-sum-statement";
 
 type InvoicePayment = {
   id: string;
@@ -171,15 +172,29 @@ export function InvoicesPanel({
   });
 
   // ── Lump-sum invoice ──────────────────────────────────────────────────────
+  // "New Invoice" first shows the statement — contract, each payment received,
+  // amount due — and creates the invoice for that amount on confirm.
+  const [newInvoiceOpen, setNewInvoiceOpen] = useState(false);
+  const {
+    data: statement,
+    isLoading: statementLoading,
+    error: statementError,
+  } = useQuery<LumpSumStatement>({
+    queryKey: ["invoice-statement", jobId],
+    queryFn: () => fetchJson(`/api/jobs/${jobId}/invoices/statement`),
+    enabled: newInvoiceOpen && !isProgress,
+  });
   const create = useMutation({
-    mutationFn: () =>
+    mutationFn: (amount: number) =>
       fetchJson(`/api/jobs/${jobId}/invoices`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ amount }),
       }),
     onSuccess: () => {
       refresh();
+      qc.invalidateQueries({ queryKey: ["invoice-statement", jobId] });
+      setNewInvoiceOpen(false);
       toast.success("Invoice created");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -469,10 +484,12 @@ export function InvoicesPanel({
             </Button>
           )
         ) : (
-          <Button size="sm" disabled={create.isPending} onClick={() => create.mutate()}>
-            <Plus className="mr-2 h-4 w-4" />
-            {create.isPending ? "Creating…" : "New Invoice (balance due)"}
-          </Button>
+          canManage && (
+            <Button size="sm" onClick={() => setNewInvoiceOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              New Invoice (balance due)
+            </Button>
+          )
         )}
       </div>
 
@@ -769,6 +786,78 @@ export function InvoicesPanel({
       />
 
       {/* New / edit application */}
+      <Dialog open={newInvoiceOpen} onOpenChange={setNewInvoiceOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>New invoice — balance due</DialogTitle>
+          </DialogHeader>
+          {statementLoading ? (
+            <p className="text-sm text-muted-foreground">Loading payments…</p>
+          ) : statementError || !statement ? (
+            <p className="text-sm text-destructive">
+              {(statementError as Error | null)?.message ?? "Couldn't load the payments."}
+            </p>
+          ) : (
+            <div className="space-y-1 text-sm">
+              <div className="flex justify-between border-b pb-2 font-medium">
+                <span>Contract amount</span>
+                <span className="tabular-nums">{money(statement.contractAmount)}</span>
+              </div>
+              <div className="pt-1 text-xs font-medium uppercase text-muted-foreground">
+                Payments received
+              </div>
+              {statement.payments.length === 0 ? (
+                <p className="py-1 text-muted-foreground">No payments received yet.</p>
+              ) : (
+                <ul className="divide-y">
+                  {statement.payments.map((p) => (
+                    <li key={p.id} className="flex justify-between gap-3 py-1.5">
+                      <span className="min-w-0">
+                        <span>{p.label}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {p.receivedDate ? format(new Date(p.receivedDate), "MMM d, yyyy") : "No date"}
+                          {p.method ? ` · ${p.method}` : ""}
+                          {p.reference ? ` #${p.reference}` : ""}
+                        </span>
+                      </span>
+                      <span className="shrink-0 tabular-nums">−{money(p.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {statement.payments.length > 0 && (
+                <div className="flex justify-between border-t pt-2 text-muted-foreground">
+                  <span>Total paid</span>
+                  <span className="tabular-nums">−{money(statement.totalReceived)}</span>
+                </div>
+              )}
+              <div className="mt-2 flex items-baseline justify-between rounded-md bg-muted px-3 py-2">
+                <span className="font-medium">Amount due</span>
+                <span className="text-lg font-semibold tabular-nums">{money(statement.amountDue)}</span>
+              </div>
+              {statement.amountDue === 0 && (
+                <p className="text-xs text-muted-foreground">Nothing is owed — the job is paid in full.</p>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNewInvoiceOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!statement || statement.amountDue <= 0 || create.isPending}
+              onClick={() => statement && create.mutate(statement.amountDue)}
+            >
+              {create.isPending
+                ? "Creating…"
+                : statement
+                  ? `Create invoice for ${money(statement.amountDue)}`
+                  : "Create invoice"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={appOpen} onOpenChange={setAppOpen}>
         <DialogContent size="xl" className="overflow-x-hidden">
           <DialogHeader>

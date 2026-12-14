@@ -8,6 +8,7 @@ import {
   renderToBuffer,
 } from "@react-pdf/renderer";
 import { COMPANY } from "./company";
+import type { LumpSumStatement } from "@/lib/billing/lump-sum-statement";
 
 const styles = StyleSheet.create({
   page: {
@@ -158,6 +159,9 @@ export type InvoiceData = {
   // Progress billing: a numbered payment application with its schedule of
   // values, laid out the way a G702/G703 reads.
   application?: ApplicationPdfData | null;
+  // Lump-sum balance invoice: the contract and every payment received before
+  // the invoice was raised, so the amount due reads as a statement.
+  statement?: LumpSumStatement | null;
   job: {
     jobNumber: string;
     title: string;
@@ -259,6 +263,47 @@ function ApplicationBody({ app }: { app: ApplicationPdfData }) {
   );
 }
 
+/** Each payment received, the total paid and — when the invoice's own amount
+ *  differs from contract − paid (set by hand, or the contract moved since) — the
+ *  difference, so the lines always add up to the amount due. */
+function StatementPayments({ statement, amount }: { statement: LumpSumStatement; amount: number }) {
+  const rest = Math.round((amount - statement.amountDue) * 100) / 100;
+  return (
+    <>
+      {statement.payments.length === 0 ? (
+        <View style={styles.lineItemRow}>
+          <Text style={[styles.colDesc, styles.label]}>No payments received yet</Text>
+          <Text style={styles.colAmount}>{money(0)}</Text>
+        </View>
+      ) : (
+        statement.payments.map((p) => (
+          <View key={p.id} style={styles.lineItemRow}>
+            <Text style={styles.colDesc}>
+              Less: {p.label}
+              {p.receivedDate ? ` received ${utcDate(new Date(p.receivedDate))}` : ""}
+              {p.method ? ` · ${p.method}` : ""}
+              {p.reference ? ` #${p.reference}` : ""}
+            </Text>
+            <Text style={styles.colAmount}>-{money(p.amount)}</Text>
+          </View>
+        ))
+      )}
+      {statement.payments.length > 1 ? (
+        <View style={styles.lineItemRow}>
+          <Text style={[styles.colDesc, styles.value]}>Total paid to date</Text>
+          <Text style={[styles.colAmount, styles.value]}>-{money(statement.totalReceived)}</Text>
+        </View>
+      ) : null}
+      {Math.abs(rest) >= 0.01 ? (
+        <View style={styles.lineItemRow}>
+          <Text style={styles.colDesc}>Adjustment</Text>
+          <Text style={styles.colAmount}>{rest < 0 ? `-${money(-rest)}` : money(rest)}</Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 function InvoiceDoc({ data }: { data: InvoiceData }) {
   return (
     <Document>
@@ -338,10 +383,12 @@ function InvoiceDoc({ data }: { data: InvoiceData }) {
                 {data.job.serviceType} — {data.job.title}
               </Text>
               <Text style={styles.colAmount}>
-                {money(data.job.contractAmount)}
+                {money(data.statement?.contractAmount ?? data.job.contractAmount)}
               </Text>
             </View>
-            {data.job.depositReceived > 0 ? (
+            {data.statement ? (
+              <StatementPayments statement={data.statement} amount={data.amount} />
+            ) : data.job.depositReceived > 0 ? (
               <View style={styles.lineItemRow}>
                 <Text style={styles.colDesc}>Less: deposit received</Text>
                 <Text style={styles.colAmount}>
