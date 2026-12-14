@@ -615,6 +615,21 @@ The SSO cutover is **done and verified**; jgarcia's role is **decided**.
 
 ## 4. Session Log (latest — full history in [session-history.md](docs/project-memory/session-history.md))
 
+### 2026-12-14 — Lump-sum "New Invoice" shows the payments, then the amount due (deployed `3d9fb4f`)
+
+"on the lump sum when i click new invoice it should show all of the payments made and then show the
+amount due". The button now opens a statement (contract, each RECEIVED payment with type / date /
+method / reference, total paid, amount due) and creates the invoice for that amount; nothing to
+create when paid in full; shown to money roles only. Pure `lib/billing/lump-sum-statement.ts`
+(+ test; same rule as `recomputeJobBalance`), `lump-sum-statement-load.ts`,
+`GET /api/jobs/[id]/invoices/statement` (`guardJobMoney` price). The invoice PDF lists the payments
+recorded before the invoice in place of "Less: deposit received", with an Adjustment line when the
+invoice amount no longer equals contract − paid. No migration. Gate: typecheck clean, 2468 tests,
+build clean; PDF rendered from dev (JOB-00001 $30,000 − $8,000 ACH = $22,000). Dialog not clicked in
+a browser. Pushed by Richard as `invoice-statement:main`, deployed from a fresh clone (554 s, exit
+0): BUILD_ID `fd7TC5PsMXlzmKcg2F6sx` → `uITRdgZ8TdoBYOD-FobpB`, no pending migrations, smoke 307 ×2,
+journal clean, backup `postgres-2026-12-14-180741.dump`.
+
 ### 2026-12-10 — PlanHub estimating Phase 1: drywall + plumbing priced in the CRM (built + dev-QA'd on `bid-estimating-p1`, not deployed)
 
 Plan approved in chat the same day; rulings in the memory file `planhub-estimating-plan`. No AI in this phase.
