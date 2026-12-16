@@ -615,6 +615,22 @@ The SSO cutover is **done and verified**; jgarcia's role is **decided**.
 
 ## 4. Session Log (latest — full history in [session-history.md](docs/project-memory/session-history.md))
 
+### 2026-12-16 — Invoices itemise the charges; a posted payment can be applied to an invoice (built + dev-QA'd on `invoice-detail`, not deployed)
+
+"the invoices generated need to be a little more detailed": the lump-sum statement gains `charges`
+(pure `buildChargeLines`): fixed price = Base contract (contract − add-ons) + each approved change order +
+each approved billable expense ("Materials — ES Windows", dated; the description only when there is no
+payee, as it is often a bank memo); cost plus = Labor, Materials and other costs, Contractor's fee (the
+remainder). Lines always add up to the contract. PDF: Charges → Total for the job → Payments received →
+Total paid → Balance due, tighter rows and a fixed footer (one page with 10 payments). Same lines in the New
+Invoice dialog. Then "4430 Gardenia — Billed to date says 0": prod read-only, JOB-00018 has one DRAFT
+invoice and four VOIDs, ten payments ($37,274.52) on no invoice, so `billedToDate` (Σ SENT / PAID invoices)
+is 0. Payments could be applied to an invoice only while being recorded; each payment row now has an
+"Applied to" picker (existing `PATCH /api/payments/[id]`, which re-syncs both invoices); the record picker
+showed the invoice id. No migration. Gate: typecheck clean, lint clean on the touched files, 2474 tests,
+build clean; dev API 14/14 (add-on itemised, apply → invoice PAID and billed +$500, un-apply reverts, PDF),
+headless screenshots, dev DB restored. Billed to date still counts invoices only — open question to Richard.
+
 ### 2026-12-14 — Lump-sum "New Invoice" shows the payments, then the amount due (deployed `3d9fb4f`)
 
 "on the lump sum when i click new invoice it should show all of the payments made and then show the
