@@ -23,6 +23,7 @@ export type JobPayment = {
   status: string;
   receivedDate: string | null;
   notes: string | null;
+  invoiceId?: string | null;
 };
 
 /** Record a payment against the job (optionally an invoice) and list what has come in. Moved out of the job page verbatim. */
@@ -40,6 +41,14 @@ export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: Jo
     queryFn: () => fetchJson(`/api/jobs/${jobId}/invoices`),
   });
   const openInvoices = jobInvoices.filter((inv) => inv.status !== "PAID" && inv.status !== "VOID");
+  const invoiceLabel = (invoiceId: string) => {
+    const inv = jobInvoices.find((i) => i.id === invoiceId);
+    return inv ? `${inv.invoiceNumber} — $${Number(inv.amount).toLocaleString()}` : "Invoice";
+  };
+  // A posted payment may be applied to any of the job's invoices that is not
+  // void — the one it already pays stays in the list even once PAID.
+  const applicableFor = (current: string | null | undefined) =>
+    jobInvoices.filter((inv) => inv.status !== "VOID" && (inv.status !== "PAID" || inv.id === current));
 
   const refreshFinancials = () => {
     qc.invalidateQueries({ queryKey: ["job", jobId] });
@@ -59,6 +68,20 @@ export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: Jo
       setPayReference("");
       setPayInvoiceId("__none");
       toast.success("Payment recorded");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const applyPayment = useMutation({
+    mutationFn: ({ paymentId, invoiceId }: { paymentId: string; invoiceId: string | null }) =>
+      fetchJson(`/api/payments/${paymentId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ invoiceId }),
+      }),
+    onSuccess: (_d, v) => {
+      refreshFinancials();
+      toast.success(v.invoiceId ? `Payment applied to ${invoiceLabel(v.invoiceId).split(" — ")[0]}` : "Payment no longer applied to an invoice");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -106,7 +129,7 @@ export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: Jo
             <Input placeholder="Check # / ref." value={payReference} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPayReference(e.target.value)} className="w-[160px]" />
             <Select value={payInvoiceId} onValueChange={(v: string | null) => setPayInvoiceId(v ?? "__none")}>
               <SelectTrigger className="w-[190px]">
-                <SelectValue>{(v: string) => (v === "__none" || !v ? "Apply to invoice (optional)" : v)}</SelectValue>
+                <SelectValue>{(v: string) => (v === "__none" || !v ? "Apply to invoice (optional)" : invoiceLabel(v))}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="__none">No invoice</SelectItem>
@@ -148,7 +171,32 @@ export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: Jo
                 </div>
                 {p.notes && <div className="mt-1 text-xs text-muted-foreground">{p.notes}</div>}
               </div>
-              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-muted-foreground">
+                {jobInvoices.length > 0 && (
+                  <Select
+                    value={p.invoiceId ?? "__none"}
+                    onValueChange={(v: string | null) => {
+                      const next = !v || v === "__none" ? null : v;
+                      if (next !== (p.invoiceId ?? null)) applyPayment.mutate({ paymentId: p.id, invoiceId: next });
+                    }}
+                    disabled={applyPayment.isPending}
+                  >
+                    <SelectTrigger size="sm" className="h-7 w-[180px] text-xs" aria-label="Applied to invoice">
+                      <SelectValue>
+                        {(v: string) => (v === "__none" || !v ? "Apply to invoice…" : `Applied to ${invoiceLabel(v).split(" — ")[0]}`)}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none">No invoice</SelectItem>
+                      {applicableFor(p.invoiceId).map((inv) => (
+                        <SelectItem key={inv.id} value={inv.id}>
+                          {inv.invoiceNumber} — ${Number(inv.amount).toLocaleString()}
+                          {inv.status === "DRAFT" ? " (draft)" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 {p.receivedDate ? format(new Date(p.receivedDate), "MMM d, yyyy") : p.status}
                 {p.status === "RECEIVED" && (
                   <a href={`/api/payments/${p.id}/receipt`} target="_blank" rel="noopener noreferrer" className="rounded border px-2 py-1 text-2xs hover:bg-surface-subtle">

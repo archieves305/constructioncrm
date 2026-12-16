@@ -799,11 +799,29 @@ export function InvoicesPanel({
             </p>
           ) : (
             <div className="space-y-1 text-sm">
-              <div className="flex justify-between border-b pb-2 font-medium">
-                <span>Contract amount</span>
+              <div className="text-xs font-medium uppercase text-muted-foreground">Charges</div>
+              <ul className="divide-y">
+                {statement.charges.map((c) => (
+                  <li key={c.key} className="flex justify-between gap-3 py-1.5">
+                    <span className="min-w-0">
+                      <span>{c.label}</span>
+                      {c.date && (
+                        <span className="block text-xs text-muted-foreground">
+                          {format(new Date(c.date), "MMM d, yyyy")}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      {c.amount < 0 ? `−${money(-c.amount)}` : money(c.amount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-between border-t pt-2 font-medium">
+                <span>Total for the job</span>
                 <span className="tabular-nums">{money(statement.contractAmount)}</span>
               </div>
-              <div className="pt-1 text-xs font-medium uppercase text-muted-foreground">
+              <div className="pt-3 text-xs font-medium uppercase text-muted-foreground">
                 Payments received
               </div>
               {statement.payments.length === 0 ? (
@@ -832,7 +850,7 @@ export function InvoicesPanel({
                 </div>
               )}
               <div className="mt-2 flex items-baseline justify-between rounded-md bg-muted px-3 py-2">
-                <span className="font-medium">Amount due</span>
+                <span className="font-medium">Balance due</span>
                 <span className="text-lg font-semibold tabular-nums">{money(statement.amountDue)}</span>
               </div>
               {statement.amountDue === 0 && (

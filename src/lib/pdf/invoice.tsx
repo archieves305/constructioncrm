@@ -8,7 +8,7 @@ import {
   renderToBuffer,
 } from "@react-pdf/renderer";
 import { COMPANY } from "./company";
-import type { LumpSumStatement } from "@/lib/billing/lump-sum-statement";
+import type { ChargeLine, LumpSumStatement } from "@/lib/billing/lump-sum-statement";
 
 const styles = StyleSheet.create({
   page: {
@@ -58,6 +58,32 @@ const styles = StyleSheet.create({
     borderBottomColor: "#eee",
   },
   colDesc: { flex: 3 },
+  subhead: {
+    fontSize: 9,
+    fontWeight: 700,
+    textTransform: "uppercase",
+    color: "#6b7280",
+    marginTop: 12,
+    paddingBottom: 2,
+  },
+  subtotalRow: {
+    flexDirection: "row",
+    paddingVertical: 4,
+    fontSize: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#94a3b8",
+    backgroundColor: "#f8fafc",
+  },
+  lineDate: { color: "#6b7280", fontSize: 9 },
+  // Statement rows are tighter than the single-line invoice: a job with many
+  // payments still fits one page.
+  stRow: {
+    flexDirection: "row",
+    paddingVertical: 3.5,
+    borderBottomWidth: 1,
+    borderBottomColor: "#eee",
+    fontSize: 10,
+  },
   colAmount: { flex: 1, textAlign: "right" },
   totalBox: {
     marginTop: 16,
@@ -263,6 +289,32 @@ function ApplicationBody({ app }: { app: ApplicationPdfData }) {
   );
 }
 
+const negative = (n: number) => (n < 0 ? `-${money(-n)}` : money(n));
+
+/** What the customer is charged: the base contract and each add-on (or, on
+ *  cost-plus, labor, costs and the fee), then the total for the job. */
+function StatementCharges({ charges, total, fallback }: { charges: ChargeLine[]; total: number; fallback: string }) {
+  const single = charges.length === 1 && charges[0].kind === "base";
+  return (
+    <>
+      <Text style={styles.subhead}>Charges</Text>
+      {charges.map((c) => (
+        <View key={c.key} style={styles.stRow}>
+          <Text style={styles.colDesc}>
+            {single ? fallback : c.label}
+            {c.date ? <Text style={styles.lineDate}>{`  ${utcDate(new Date(c.date))}`}</Text> : null}
+          </Text>
+          <Text style={styles.colAmount}>{negative(c.amount)}</Text>
+        </View>
+      ))}
+      <View style={styles.subtotalRow}>
+        <Text style={[styles.colDesc, styles.value]}>Total for the job</Text>
+        <Text style={[styles.colAmount, styles.value]}>{money(total)}</Text>
+      </View>
+    </>
+  );
+}
+
 /** Each payment received, the total paid and — when the invoice's own amount
  *  differs from contract − paid (set by hand, or the contract moved since) — the
  *  difference, so the lines always add up to the amount due. */
@@ -270,16 +322,17 @@ function StatementPayments({ statement, amount }: { statement: LumpSumStatement;
   const rest = Math.round((amount - statement.amountDue) * 100) / 100;
   return (
     <>
+      <Text style={styles.subhead}>Payments received</Text>
       {statement.payments.length === 0 ? (
-        <View style={styles.lineItemRow}>
+        <View style={styles.stRow}>
           <Text style={[styles.colDesc, styles.label]}>No payments received yet</Text>
           <Text style={styles.colAmount}>{money(0)}</Text>
         </View>
       ) : (
         statement.payments.map((p) => (
-          <View key={p.id} style={styles.lineItemRow}>
+          <View key={p.id} style={styles.stRow}>
             <Text style={styles.colDesc}>
-              Less: {p.label}
+              {p.label}
               {p.receivedDate ? ` received ${utcDate(new Date(p.receivedDate))}` : ""}
               {p.method ? ` · ${p.method}` : ""}
               {p.reference ? ` #${p.reference}` : ""}
@@ -288,16 +341,14 @@ function StatementPayments({ statement, amount }: { statement: LumpSumStatement;
           </View>
         ))
       )}
-      {statement.payments.length > 1 ? (
-        <View style={styles.lineItemRow}>
-          <Text style={[styles.colDesc, styles.value]}>Total paid to date</Text>
-          <Text style={[styles.colAmount, styles.value]}>-{money(statement.totalReceived)}</Text>
-        </View>
-      ) : null}
+      <View style={styles.subtotalRow}>
+        <Text style={[styles.colDesc, styles.value]}>Total paid to date</Text>
+        <Text style={[styles.colAmount, styles.value]}>-{money(statement.totalReceived)}</Text>
+      </View>
       {Math.abs(rest) >= 0.01 ? (
-        <View style={styles.lineItemRow}>
+        <View style={styles.stRow}>
           <Text style={styles.colDesc}>Adjustment</Text>
-          <Text style={styles.colAmount}>{rest < 0 ? `-${money(-rest)}` : money(rest)}</Text>
+          <Text style={styles.colAmount}>{negative(rest)}</Text>
         </View>
       ) : null}
     </>
@@ -377,18 +428,24 @@ function InvoiceDoc({ data }: { data: InvoiceData }) {
             <Text style={styles.colAmount}>{money(data.amount)}</Text>
           </View>
         ) : (
+          data.statement ? (
+            <>
+              <StatementCharges
+                charges={data.statement.charges}
+                total={data.statement.contractAmount}
+                fallback={`${data.job.serviceType} — ${data.job.title}`}
+              />
+              <StatementPayments statement={data.statement} amount={data.amount} />
+            </>
+          ) : (
           <>
             <View style={styles.lineItemRow}>
               <Text style={styles.colDesc}>
                 {data.job.serviceType} — {data.job.title}
               </Text>
-              <Text style={styles.colAmount}>
-                {money(data.statement?.contractAmount ?? data.job.contractAmount)}
-              </Text>
+              <Text style={styles.colAmount}>{money(data.job.contractAmount)}</Text>
             </View>
-            {data.statement ? (
-              <StatementPayments statement={data.statement} amount={data.amount} />
-            ) : data.job.depositReceived > 0 ? (
+            {data.job.depositReceived > 0 ? (
               <View style={styles.lineItemRow}>
                 <Text style={styles.colDesc}>Less: deposit received</Text>
                 <Text style={styles.colAmount}>
@@ -397,13 +454,14 @@ function InvoiceDoc({ data }: { data: InvoiceData }) {
               </View>
             ) : null}
           </>
+          )
         )}
           </>
         )}
 
-        <View style={styles.totalBox}>
+        <View style={styles.totalBox} wrap={false}>
           <Text style={styles.totalLabel}>
-            {data.application ? "Current Payment Due" : "Amount Due"}
+            {data.application ? "Current Payment Due" : data.statement ? "Balance Due" : "Amount Due"}
           </Text>
           <Text style={styles.totalValue}>{money(data.amount)}</Text>
         </View>
@@ -422,7 +480,7 @@ function InvoiceDoc({ data }: { data: InvoiceData }) {
           </View>
         ) : null}
 
-        <Text style={styles.footer}>
+        <Text style={styles.footer} fixed>
           Please make checks payable to {COMPANY.name}. Thank you!
         </Text>
       </Page>
