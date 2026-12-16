@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { loadLumpSumAccounts } from "@/lib/billing/lump-sum-account-load";
 import { openCommitmentsByJob } from "@/lib/vendors/commitment-service";
 import { getBillingSummary, round2 } from "@/lib/services/progress-billing";
 import { formatAddressLine } from "@/lib/labels/address";
@@ -38,7 +39,9 @@ function bucketFor(ageDays: number): AgingBucket {
  * Accounts-receivable aging from unpaid invoices. The receivable is an invoice
  * in SENT status with payments not yet covering it; each is aged by days past
  * its due date (falling back to issue date) and bucketed. PAID/VOID/DRAFT
- * invoices are excluded.
+ * invoices are excluded. On a lump-sum job the running account decides
+ * (lib/billing/lump-sum-account): a superseded or settled invoice is not owed,
+ * and an open one is owed only what the account still asks of it.
  */
 export async function getArAging(now = new Date()): Promise<ArAging> {
   const invoices = await prisma.invoice.findMany({
@@ -55,6 +58,8 @@ export async function getArAging(now = new Date()): Promise<ArAging> {
     },
   });
 
+  const accounts = await loadLumpSumAccounts([...new Set(invoices.map((i) => i.jobId))]);
+
   const rows: ArAgingRow[] = [];
   const buckets: Record<AgingBucket, number> = {
     current: 0,
@@ -67,8 +72,9 @@ export async function getArAging(now = new Date()): Promise<ArAging> {
   let totalOverdue = 0;
 
   for (const inv of invoices) {
+    const account = accounts.get(inv.jobId)?.invoices[inv.id];
     const applied = inv.payments.reduce((s, p) => s + Number(p.amount), 0);
-    const remaining = Number(inv.amount) - applied;
+    const remaining = account ? (account.state === "OPEN" ? account.remaining : 0) : Number(inv.amount) - applied;
     if (remaining <= 0) continue;
 
     const ref = inv.dueDate ?? inv.issueDate;

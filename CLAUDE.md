@@ -615,6 +615,23 @@ The SSO cutover is **done and verified**; jgarcia's role is **decided**.
 
 ## 4. Session Log (latest — full history in [session-history.md](docs/project-memory/session-history.md))
 
+### 2026-12-16 — A lump-sum job is one running account (built + dev-QA'd on `lump-sum-account`, not deployed)
+
+"the invoices generated do not equal the total cost of the job so there is a gap between what can be applied
+under the payments". Prod (read-only): a lump-sum invoice bills the balance at that moment, so deposits and
+earlier payments were never invoiced, and each new invoice repeats what is owed — JOB-00006 read $36,973.65
+billed on a $21,670 job. Ruled (Richard): one running account, payments apply themselves, a new invoice
+replaces the earlier unpaid ones. Pure `lib/billing/lump-sum-account.ts` (+ test, 9 cases from prod's shapes):
+open = latest sent balance invoice + change-order invoices sent after it; earlier unpaid ones SUPERSEDED
+(derived, nothing stored); payments recorded after it pay the open ones oldest first, all paid at a zero
+balance; asks trimmed to the balance; billed = received + outstanding, never below the standing invoices.
+`lump-sum-account-load.ts` (batched) feeds `getJobCostRows` (Billed to date, Collections), `getArAging`, the
+invoice-aging cron and `GET /api/jobs/[id]/invoices` (`account` per invoice → Paid / Superseded "Replaced by
+INV-…" / "Still owed"). The payments tab hides the invoice pickers on lump-sum jobs (progress jobs keep them).
+No migration. Checked on prod's rows run locally: JOB-00006 $21,670, JOB-00005 $3,050, JOB-00018 $37,274.52 →
+$48,788.27 once INV-00018-07 is sent. Gate: typecheck clean, lint clean on the touched files, 2483 tests,
+build clean; dev API 9/9 + headless Invoices / Payments tabs, dev DB restored.
+
 ### 2026-12-16 — Invoices itemise the charges; a posted payment can be applied to an invoice (built + dev-QA'd on `invoice-detail`, not deployed)
 
 "the invoices generated need to be a little more detailed": the lump-sum statement gains `charges`
@@ -4432,6 +4449,10 @@ Notification Digests).
   ADMIN / MANAGER with a reason. A missing or unclear view is never acceptance.
   Inspections are "quality inspections" in code — never mixed with permit
   inspections. Photos are never altered; boxes are separate, in stored pixels.
+- **A lump-sum job is one running account** (`lib/billing/lump-sum-account.ts`): its invoices are statements,
+  never summed; billed to date = payments received + what the open invoices still ask; an invoice's Paid /
+  Superseded standing is derived from the account, and payments are never matched to its invoices by hand.
+  Readers of a lump-sum job's billing go through `loadLumpSumAccounts`.
 - **cc-allocator owns money that actually moved**; the CRM owns job costing
   including costs that have not moved yet. Expenses with an `externalId` are
   cc-allocator's record — ADMIN-only to delete here, and better fixed there.

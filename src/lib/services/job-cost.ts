@@ -4,6 +4,7 @@ import { formatAddressLine } from "@/lib/labels/address";
 import { computeCostSummary, signedEstimateCost, type CostSummary } from "@/lib/jobs/cost-summary";
 import { openCommitmentsByJob } from "@/lib/vendors/commitment-service";
 import { computeOwnedReturns, type OwnedReturns } from "@/lib/jobs/owned-returns";
+import { loadLumpSumAccounts } from "@/lib/billing/lump-sum-account-load";
 
 /**
  * The inputs of `computeCostSummary`, gathered for one job or many.
@@ -11,7 +12,9 @@ import { computeOwnedReturns, type OwnedReturns } from "@/lib/jobs/owned-returns
  * One loader for the job page, the Overview tab and the Collections table, so
  * they cannot drift apart again. Only reviewed money counts: APPROVED
  * expenses, RECEIVED payments, issued (SENT / PAID) invoices, APPROVED change
- * orders. Field labor already posted through payroll arrives as an expense,
+ * orders. A lump-sum job's billed-to-date is its running account (payments
+ * received + what the latest invoice still asks, lib/billing/lump-sum-account),
+ * since its invoices are statements that never add up to the contract. Field labor already posted through payroll arrives as an expense,
  * so only the unposted hours are added — the same rule as
  * `getFinancialSummary`.
  */
@@ -82,6 +85,7 @@ export async function getJobCostRows(where: Prisma.JobWhereInput = {}): Promise<
     // Promised to vendors and not yet drawn down by an expense.
     openCommitmentsByJob({ jobId }),
   ]);
+  const accounts = await loadLumpSumAccounts(jobs.map((j) => j.id));
 
   const coBy = sumBy(changeOrders, (r) => r._sum.customerPrice);
   // What approved change orders add to the cost the job was expected to take: their crew and other cost.
@@ -116,7 +120,7 @@ export async function getJobCostRows(where: Prisma.JobWhereInput = {}): Promise<
       fieldLaborUnposted: fieldBy.get(j.id) ?? 0,
       expenses: expBy.get(j.id) ?? 0,
       commitmentsOpen: commitmentsBy.get(j.id) ?? 0,
-      billedToDate: billedBy.get(j.id) ?? 0,
+      billedToDate: accounts.get(j.id)?.billedToDate ?? billedBy.get(j.id) ?? 0,
       collected: paidBy.get(j.id) ?? 0,
     });
     return {

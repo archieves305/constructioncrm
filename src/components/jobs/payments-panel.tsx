@@ -27,7 +27,16 @@ export type JobPayment = {
 };
 
 /** Record a payment against the job (optionally an invoice) and list what has come in. Moved out of the job page verbatim. */
-export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: JobPayment[] }) {
+export function PaymentsPanel({
+  jobId,
+  payments,
+  runningAccount = false,
+}: {
+  jobId: string;
+  payments: JobPayment[];
+  /** A lump-sum job: payments come off the job's account and are never matched to an invoice by hand. */
+  runningAccount?: boolean;
+}) {
   const confirmAction = useConfirm();
   const qc = useQueryClient();
   const [payAmount, setPayAmount] = useState("");
@@ -127,6 +136,7 @@ export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: Jo
             </Select>
             <Input type="number" placeholder="Amount" value={payAmount} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPayAmount(e.target.value)} className="w-[130px]" />
             <Input placeholder="Check # / ref." value={payReference} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPayReference(e.target.value)} className="w-[160px]" />
+            {!runningAccount && (
             <Select value={payInvoiceId} onValueChange={(v: string | null) => setPayInvoiceId(v ?? "__none")}>
               <SelectTrigger className="w-[190px]">
                 <SelectValue>{(v: string) => (v === "__none" || !v ? "Apply to invoice (optional)" : invoiceLabel(v))}</SelectValue>
@@ -140,6 +150,7 @@ export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: Jo
                 ))}
               </SelectContent>
             </Select>
+            )}
             <Button
               size="sm"
               disabled={!payAmount || recordPayment.isPending}
@@ -149,7 +160,7 @@ export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: Jo
                   amount: Number(payAmount),
                   method: payMethod,
                   reference: payReference,
-                  invoiceId: payInvoiceId === "__none" ? null : payInvoiceId,
+                  invoiceId: runningAccount || payInvoiceId === "__none" ? null : payInvoiceId,
                 })
               }
             >
@@ -172,7 +183,7 @@ export function PaymentsPanel({ jobId, payments }: { jobId: string; payments: Jo
                 {p.notes && <div className="mt-1 text-xs text-muted-foreground">{p.notes}</div>}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-muted-foreground">
-                {jobInvoices.length > 0 && (
+                {!runningAccount && jobInvoices.length > 0 && (
                   <Select
                     value={p.invoiceId ?? "__none"}
                     onValueChange={(v: string | null) => {

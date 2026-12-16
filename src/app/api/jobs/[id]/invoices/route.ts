@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
+import { loadLumpSumAccount } from "@/lib/billing/lump-sum-account-load";
 import { getSession, unauthorized, badRequest } from "@/lib/auth/helpers";
 import { nextInvoiceNumber } from "@/lib/services/invoices";
 import { canManageJobMoney, MONEY_DENIED_MESSAGE } from "@/lib/money/access";
@@ -34,7 +35,22 @@ export async function GET(
       changeOrder: { select: { number: true } },
     },
   });
-  return NextResponse.json(invoices);
+  // A lump-sum job is one running account: each invoice's standing (open,
+  // paid, superseded) and what it still asks come from it, not from payments
+  // matched to it by hand.
+  const account = await loadLumpSumAccount(id);
+  const numberOf = new Map(invoices.map((i) => [i.id, i.invoiceNumber]));
+  return NextResponse.json(
+    invoices.map((i) => {
+      const a = account?.invoices[i.id];
+      return {
+        ...i,
+        account: a
+          ? { state: a.state, remaining: a.remaining, supersededBy: a.supersededById ? (numberOf.get(a.supersededById) ?? null) : null }
+          : null,
+      };
+    }),
+  );
 }
 
 export async function POST(

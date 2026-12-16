@@ -584,7 +584,7 @@ export default function JobDetailPage() {
             </TabsContent>
 
             <TabsContent value="payments">
-              <PaymentsPanel jobId={id} payments={job.payments ?? []} />
+              <PaymentsPanel jobId={id} payments={job.payments ?? []} runningAccount={(job.billingMethod ?? "LUMP_SUM") === "LUMP_SUM" && job.jobType !== "OWNED_REHAB"} />
             </TabsContent>
 
             <TabsContent value="contract">

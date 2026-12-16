@@ -66,6 +66,8 @@ type Invoice = {
   periodTo: string | null;
   payments: InvoicePayment[];
   changeOrder: { number: number } | null;
+  /** Lump-sum jobs: the invoice's standing in the job's running account. */
+  account: { state: "DRAFT" | "VOID" | "OPEN" | "PAID" | "SUPERSEDED"; remaining: number; supersededBy: string | null } | null;
 };
 
 type SovLine = {
@@ -689,7 +691,10 @@ export function InvoicesPanel({
                       )}
                       <span className="font-mono text-sm font-medium">{inv.invoiceNumber}</span>
                       <span className="text-sm font-medium">{money0(inv.amount)}</span>
-                      <StatusBadge kind="invoice" value={inv.status} />
+                      <StatusBadge
+                        kind="invoice"
+                        value={inv.account ? (inv.account.state === "OPEN" ? inv.status : inv.account.state) : inv.status}
+                      />
                     </div>
                     <div className="mt-1 text-xs text-muted-foreground">
                       {inv.periodTo && (
@@ -714,7 +719,21 @@ export function InvoicesPanel({
                         )}
                       </div>
                     )}
-                    {inv.payments.length > 0 && (
+                    {inv.account?.state === "OPEN" && (
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        Still owed {money0(inv.account.remaining)}
+                        {inv.account.remaining < Number(inv.amount) ? ` of ${money0(inv.amount)}` : ""} · payments on the job count toward it
+                      </div>
+                    )}
+                    {inv.account?.state === "SUPERSEDED" && (
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        Replaced by {inv.account.supersededBy ?? "a newer invoice"} — not counted again
+                      </div>
+                    )}
+                    {inv.account?.state === "PAID" && inv.status !== "PAID" && (
+                      <div className="mt-1 text-xs text-tone-success-fg">Paid — the job&apos;s payments cover it</div>
+                    )}
+                    {!inv.account && inv.payments.length > 0 && (
                       <div className="mt-1 text-xs text-tone-success-fg">
                         Paid {money0(paidTotal(inv))} of {money0(inv.amount)}
                         {" · "}
