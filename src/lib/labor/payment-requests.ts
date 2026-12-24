@@ -8,6 +8,11 @@ import { createTask } from "@/lib/tasks/create";
 import { updateTask } from "@/lib/tasks/update";
 import { userForJobRole } from "@/lib/workflows/roles";
 import { PHOTO_SELECT } from "@/lib/files/list";
+import { env } from "@/lib/env";
+import { getEmailBrand } from "@/lib/email/brand";
+import { renderEmailLayout } from "@/lib/email/layout";
+import { sendEmail } from "@/lib/email/send";
+import { renderPaymentPaidEmail } from "./payment-paid-email";
 
 /**
  * "Please pay this crew $X."
@@ -141,9 +146,90 @@ export async function settleRequestOnPayment(requestId: string, laborPaymentId: 
   await prisma.file.updateMany({ where: { laborPaymentRequestId: r.id, laborPaymentId: null }, data: { laborPaymentId } });
   if (r.taskId) await closeTask(r.taskId, "COMPLETED", actorUserId);
   await recordAudit({ actorUserId, entityType: "LaborPaymentRequest", entityId: r.id, action: "paid", after: { laborPaymentId } });
-  // Tell whoever asked (the PM in the field) that the crew has been paid; not the person who recorded it.
+  // Tell whoever asked (the PM in the field) that the crew has been paid: an
+  // email with the payment's details, and a buzz on their phone unless they
+  // recorded it themselves.
+  await emailRequesterPaid(r.id);
   if (r.requestedByUserId && r.requestedByUserId !== actorUserId) {
     void pushToUsers({ userIds: [r.requestedByUserId], kind: "crew_payment.paid", subject: { jobId: r.laborContract.jobId } });
+  }
+}
+
+/**
+ * Email the person who raised a request that it has been paid, with the
+ * payment's details. Best-effort and never throws: the payment is already
+ * recorded. Returns where it went, or why it did not.
+ */
+export async function emailRequesterPaid(requestId: string): Promise<{ sentTo: string } | { skipped: string }> {
+  try {
+    const r = await prisma.laborPaymentRequest.findUnique({
+      where: { id: requestId },
+      select: {
+        amount: true,
+        note: true,
+        createdAt: true,
+        status: true,
+        requestedBy: { select: { firstName: true, email: true, isActive: true } },
+        lines: { select: { name: true } },
+        laborPayment: {
+          select: {
+            amount: true,
+            paidDate: true,
+            method: true,
+            reference: true,
+            notes: true,
+            paidFromLabel: true,
+            createdBy: { select: { firstName: true, lastName: true } },
+          },
+        },
+        laborContract: {
+          select: {
+            label: true,
+            contractAmount: true,
+            crew: { select: { name: true } },
+            changeOrders: { select: { amount: true } },
+            payments: { select: { amount: true } },
+            job: { select: { id: true, jobNumber: true, lead: { select: { propertyAddress1: true, propertyAddress2: true, city: true } } } },
+          },
+        },
+      },
+    });
+    if (!r || r.status !== "PAID" || !r.laborPayment) return { skipped: "not paid" };
+    const to = r.requestedBy;
+    if (!to?.isActive || !to.email) return { skipped: "requester has no active email" };
+
+    const c = r.laborContract;
+    const brand = await getEmailBrand();
+    const body = renderPaymentPaidEmail({
+      requesterFirstName: to.firstName,
+      crew: c.crew?.name ?? c.label ?? "the crew",
+      address: formatAddressLine(c.job.lead) || null,
+      jobNumber: c.job.jobNumber,
+      requestedAmount: Number(r.amount),
+      requestedAt: r.createdAt,
+      requestNote: r.note,
+      lines: r.lines.map((l) => l.name),
+      paidAmount: Number(r.laborPayment.amount),
+      paidDate: r.laborPayment.paidDate,
+      method: r.laborPayment.method,
+      reference: r.laborPayment.reference,
+      paidFrom: r.laborPayment.paidFromLabel,
+      notes: r.laborPayment.notes,
+      recordedBy: r.laborPayment.createdBy ? `${r.laborPayment.createdBy.firstName} ${r.laborPayment.createdBy.lastName}`.trim() : null,
+      contract: {
+        revised: Number(c.contractAmount) + c.changeOrders.reduce((s, x) => s + Number(x.amount), 0),
+        paid: c.payments.reduce((s, x) => s + Number(x.amount), 0),
+      },
+      link: `${env.APP_BASE_URL}/jobs/${c.job.id}?tab=field&sub=labor`,
+      accent: brand.primaryColor,
+    });
+    const { html, text } = renderEmailLayout({ bodyHtml: body.html, bodyText: body.text, brand });
+    const sent = await sendEmail({ to: to.email, subject: body.subject, html, text });
+    if (!sent) return { skipped: "email not sent (mail not configured or refused)" };
+    return { sentTo: to.email };
+  } catch (err) {
+    logger.exception(err, { where: "labor.emailRequesterPaid", requestId });
+    return { skipped: "error" };
   }
 }
 
