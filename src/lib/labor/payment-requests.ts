@@ -139,7 +139,9 @@ export async function createPaymentRequest(input: {
 /** The payment was recorded against the request: mark it paid and finish its task. */
 export async function settleRequestOnPayment(requestId: string, laborPaymentId: string, actorUserId: string): Promise<void> {
   const r = await prisma.laborPaymentRequest.findUnique({ where: { id: requestId }, select: { id: true, status: true, taskId: true, requestedByUserId: true, laborContract: { select: { jobId: true } } } });
-  if (!r || r.status !== "REQUESTED") return;
+  // A request closed by ticking its task Done with no payment (CLOSED_UNPAID)
+  // may still be paid afterwards: recording the payment against it settles it.
+  if (!r || (r.status !== "REQUESTED" && r.status !== "CLOSED_UNPAID")) return;
   // Status first: closing the task runs `onRequestTaskClosed`, which must find it already paid.
   await prisma.laborPaymentRequest.update({ where: { id: r.id }, data: { status: "PAID", laborPaymentId, resolvedAt: new Date() } });
   // The request's completion photos follow the money onto the payment.

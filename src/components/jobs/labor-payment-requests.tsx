@@ -210,6 +210,11 @@ export function LaborPaymentRequests({
                     canAdd={mayAddPhotos && (r.status === "REQUESTED" || r.status === "PAID")}
                     onChanged={refresh}
                   />
+                  {r.status === "CLOSED_UNPAID" && canRecord && (
+                    <Button size="sm" variant="outline" className="h-6 px-2 text-2xs" title="It was paid after all: record the payment and the requester is told" onClick={() => onRecord(r)}>
+                      Record payment
+                    </Button>
+                  )}
                   {r.status === "REQUESTED" && (
                     <>
                       {canRecord && (
